@@ -69,7 +69,7 @@ svg#wires text.sim{fill:#1a7f4b}
 #flow.hl .node.on:not(.dec):not(.note){box-shadow:0 0 0 4px var(--hc2),0 4px 12px rgba(0,0,0,.12)}
 #flow.hl .node.dec.on::before{background:var(--hc)}
 .card.hlc{outline:3px solid var(--hc);outline-offset:2px}svg#wires text.nao{fill:#b3261e}
-.det{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.det{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px}
 .card h2{margin:0 0 8px;font-size:15.5px}
 .card ol{margin:0;padding-left:20px;font-size:13.3px;line-height:1.6}
@@ -111,6 +111,7 @@ body.embed.fs{background:var(--bg)}body.embed.fs header{display:flex}body.embed.
       <button type="button" data-f="emerg" style="--c:#c62828">🚨 Compra emergencial</button>
       <button type="button" data-f="leilao" style="--c:#0f5c8c">🔨 Leilão</button>
       <button type="button" data-f="contrato" style="--c:#1a7f4b">📄 Contrato</button>
+      <button type="button" data-f="pv" style="--c:#b26a00">💲 Pequeno valor</button>
       <div class="info" id="fInfo"></div></div>
     <div id="laneBar"><div id="laneIn"></div></div></div>
   <div class="scroller" id="scroller"><div id="flow"><svg id="wires"></svg></div></div>
@@ -127,7 +128,12 @@ body.embed.fs{background:var(--bg)}body.embed.fs header{display:flex}body.embed.
       <li>O fornecedor <b>confirma</b> ou <b>ajusta valores/prazo</b> em relação à última compra.</li>
       <li>Com ajuste, o comprador <b>aprova</b>, <b>devolve</b> com comentário ou <b>cancela</b> (a requisição volta a Compras pendentes).</li>
       <li>Aprovado/confirmado: preços vão para o histórico, requisição fica <b>atendida</b> e os dois lados geram o <b>PDF do pedido</b>.</li></ol></div>
-    <div class="card" data-card="leilao"><h2>3. Leilão reverso</h2><ol>
+    <div class="card" data-card="pv"><h2>3. Pequeno valor (sem cotação)</h2><ol>
+      <li>Sem contrato, se o pedido cabe no <b>limite semanal por fornecedor</b> (padrão R$ 1.000, de segunda a domingo), o comprador emite o pedido direto — <b>sem leilão e sem 3 cotações</b> (menu <i>Pequeno valor</i> ou botão em Compras pendentes).</li>
+      <li>O sistema mostra quanto o fornecedor já usou na semana e <b>bloqueia</b> o pedido que passaria do limite.</li>
+      <li>Segue o mesmo fluxo do contrato: e-mail com link do portal, fornecedor confirma ou ajusta, comprador aprova, devolve ou cancela.</li>
+      <li>Acima do limite: vai para <b>leilão reverso</b>.</li></ol></div>
+    <div class="card" data-card="leilao"><h2>4. Leilão reverso</h2><ol>
       <li>Sem contrato, o comprador cria o <b>leilão</b>: grupos e itens, preço teto (último preço do histórico), prazo de entrega, pagamento e frete; formato <b>aberto</b> ou <b>fechado com rodadas</b>.</li>
       <li>Publica e envia os <b>convites</b> (Gmail, Outlook ou WhatsApp) com link exclusivo de cada fornecedor.</li>
       <li>Fornecedores dão lances no portal: no aberto veem o menor lance e cobrem; no fechado a proposta fica lacrada até o fim da rodada.</li>
@@ -153,20 +159,21 @@ const N={
   I:[5,6,'comp','Compras pendentes','requisições aprovadas',5],
   H:[2,7,'bad','Reprovada','solicitante reabre e ajusta ou exclui'],
   J:[5,7,'dec','Há fornecedor com contrato vigente?','',6],
-  L:[6,8,'comp','Emitir pedido direto','preços do contrato · sem leilão e sem 3 cotações',7],
-  S2:[9,8,'auto','E-mail do pedido','com link do portal do fornecedor',8],
-  N:[8,9,'dec','Valores do pedido corretos?','',9],
+  M:[5,9,'dec','Pedido cabe no limite semanal do fornecedor?','',7],
+  L:[6,8,'comp','Emitir pedido direto','contrato ou pequeno valor (até R$ 1.000/fornecedor/semana) · sem leilão e sem 3 cotações',8],
+  S2:[9,8,'auto','E-mail do pedido','com link do portal do fornecedor',9],
+  N:[8,9,'dec','Valores do pedido corretos?','',10],
   O:[8,10,'forn','Confirma o pedido','no portal'],
-  P:[7,10,'forn','Ajusta valores / prazo','compara com a última compra e envia',10],
-  Q:[6,11,'dec','Comprador aprova os novos valores?','',11],
-  T:[10,11,'auto','Pedido aprovado / confirmado','e-mail ao fornecedor · preços no histórico · requisição atendida · PDF do pedido',12],
+  P:[7,10,'forn','Ajusta valores / prazo','compara com a última compra e envia',11],
+  Q:[6,11,'dec','Comprador aprova os novos valores?','',12],
+  T:[10,11,'auto','Pedido aprovado / confirmado','e-mail ao fornecedor · preços no histórico · requisição atendida · PDF do pedido',13],
   U:[6,12,'bad','Pedido cancelado','requisição volta a Compras pendentes'],
-  R:[7,12,'note','↩ Devolver','comprador comenta e o pedido volta ao fornecedor (passo ⑨)'],
-  V:[5,13,'comp','Criar leilão reverso','itens · teto = último preço · prazo · pagamento e frete · aberto ou fechado',13],
-  W:[5,14,'comp','Publicar e enviar convites','Gmail · Outlook · WhatsApp',14],
-  X:[7,15,'forn','Dar lances no portal','aberto: cobre o menor lance · fechado: proposta lacrada por rodada',15],
-  Y:[9,16,'auto','Encerramento automático','horário do servidor · prorrogação · revelação por rodada',16],
-  Z:[9,17,'auto','Assinaturas eletrônicas','vencedor + comprador · ata em PDF',17],
+  R:[7,12,'note','↩ Devolver','comprador comenta e o pedido volta ao fornecedor (passo ⑩)'],
+  V:[5,13,'comp','Criar leilão reverso','itens · teto = último preço · prazo · pagamento e frete · aberto ou fechado',14],
+  W:[5,14,'comp','Publicar e enviar convites','Gmail · Outlook · WhatsApp',15],
+  X:[7,15,'forn','Dar lances no portal','aberto: cobre o menor lance · fechado: proposta lacrada por rodada',16],
+  Y:[9,16,'auto','Encerramento automático','horário do servidor · prorrogação · revelação por rodada',17],
+  Z:[9,17,'auto','Assinaturas eletrônicas','vencedor + comprador · ata em PDF',18],
   AA:[7,18,'forn','Comprovante em PDF','do fornecedor'],
   AB:[9,18,'auto','Preços no histórico','requisição atendida'],
   END:[10,19,'oval fim','Compra concluída','']
@@ -174,7 +181,7 @@ const N={
 // arestas: de, para, modo (v | h | vh: desce e vira | hv: vira e desce | back: retorno pela esquerda), rótulo, classe
 const E_=[['A','B','v'],['B','C','v'],['C','D','v','Sim','sim'],['C','E','h','Não','nao'],['E','S1','hv'],['D','F','hv'],
   ['S1','G','hv'],['F','I','vh','Sim','sim'],['G','I','hv','Sim','sim'],['F','H','hv','Não','nao'],['G','H','vh','Não','nao'],
-  ['H','B','back','reabrir','',true],['I','J','v'],['J','L','hv','Sim','sim'],['J','V','v','Não','nao'],['L','S2','h'],['S2','N','vh'],
+  ['H','B','back','reabrir','',true],['I','J','v'],['J','L','hv','Sim','sim'],['J','M','v','Não','nao'],['M','L','hv','Sim','sim'],['M','V','v','Não','nao'],['L','S2','h'],['S2','N','vh'],
   ['N','O','v','Sim','sim'],['N','P','hv','Não','nao'],['P','Q','hv'],['O','T','hv'],['Q','T','h','Aprova','sim'],['Q','U','v','Cancela','nao'],
   ['T','END','v'],['V','W','v'],['W','X','vh'],['X','Y','vh'],['Y','Z','v'],['Z','AB','v'],['Z','AA','hv'],['AB','END','vh']];
 const CW=172,RH=114,TOP=10,NW=150,NH=74,DW=168,DH=88;
@@ -184,7 +191,7 @@ const cx=c=>(c-.5)*CW,cy=r=>TOP+(r-.5)*RH;
 LANES.forEach(([k,t,s,a,b,cor])=>{const d=document.createElement('div');d.className='lane';d.style.left=(a-1)*CW+'px';d.style.width=(b-a+1)*CW+'px';
   d.style.background=`var(--${k})`;flow.appendChild(d);
   const h=document.createElement('h3');h.style.left=(a-1)*CW+'px';h.style.width=(b-a+1)*CW+'px';h.style.background=cor;h.innerHTML=`${t}<small>${s}</small>`;document.getElementById('laneIn').appendChild(h);});
-const circ=n=>'①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰'[n-1]||n;
+const circ=n=>'①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱'[n-1]||n;
 const box={};
 Object.entries(N).forEach(([id,[c,r,tipo,t,s,num]])=>{
   const d=document.createElement('div'),dec=tipo==='dec',w=dec?DW:NW,h=dec?DH:(tipo==='note'?NH+6:NH);
@@ -227,10 +234,12 @@ fs.onclick=()=>{if(window.parent!==window&&parent.__fluxoFS)return parent.__flux
 document.addEventListener('fullscreenchange',()=>{fs.textContent=document.fullscreenElement?'✕ Sair da tela cheia':'⛶ Tela cheia';setTimeout(aplicar2,80);});
 // destaque de fluxo
 const FLUXOS={
-  emerg:{c:'#c62828',c2:'rgba(198,40,40,.28)',n:'A B C E S1 G I H J L S2 N O P Q T U R V W X Y Z AA AB END',cards:['req','contrato','leilao'],
+  emerg:{c:'#c62828',c2:'rgba(198,40,40,.28)',n:'A B C E S1 G I H J M L S2 N O P Q T U R V W X Y Z AA AB END',cards:['req','contrato','pv','leilao'],
     info:'🚨 Compra emergencial: categoria fora do calendário (ou urgência) → prioridade Emergencial → e-mail automático ao gestor → gestor aprova no Workflow → Compras pendentes → pedido por contrato ou leilão reverso → compra concluída.'},
-  leilao:{c:'#0f5c8c',c2:'rgba(15,92,140,.28)',n:'A B C D F I J V W X Y Z AA AB END',cards:['req','leilao'],
-    info:'🔨 Leilão reverso: requisição aprovada sem fornecedor com contrato → criar e publicar o leilão → convites → lances no portal → encerramento automático → assinaturas e ata → preços no histórico.'},
+  leilao:{c:'#0f5c8c',c2:'rgba(15,92,140,.28)',n:'A B C D F I J M V W X Y Z AA AB END',cards:['req','leilao'],
+    info:'🔨 Leilão reverso: requisição aprovada sem contrato e acima do limite de pequeno valor → criar e publicar o leilão → convites → lances no portal → encerramento automático → assinaturas e ata → preços no histórico.'},
+  pv:{c:'#b26a00',c2:'rgba(178,106,0,.28)',n:'A B C D F I J M L S2 N O P Q T U R END',cards:['req','pv'],ex:['J-L'],
+    info:'💲 Pequeno valor: sem contrato, mas o pedido cabe no limite semanal do fornecedor (ex.: R$ 1.000) → pedido direto sem leilão e sem 3 cotações → e-mail com link do portal → fornecedor confirma ou ajusta → comprador aprova → compra concluída.'},
   contrato:{c:'#1a7f4b',c2:'rgba(26,127,75,.28)',n:'A B C D F I J L S2 N O P Q T U R END',cards:['req','contrato'],
     info:'📄 Contrato: fornecedor com contrato vigente → pedido direto (sem leilão e sem 3 cotações) → e-mail com link do portal → fornecedor confirma ou ajusta valores → comprador aprova → pedido aprovado.'}};
 // na emergencial destaca até Compras pendentes e a decisão de contrato; os ramos seguintes ficam em segundo plano
@@ -240,7 +249,7 @@ function destacar(f){
   const F=FLUXOS[f],ids=new Set(F?F.n.split(' '):[]);
   flow.classList.toggle('hl',!!F);if(F){flow.style.setProperty('--hc',F.c);flow.style.setProperty('--hc2',F.c2);document.documentElement.style.setProperty('--hc',F.c);}
   flow.querySelectorAll('.node').forEach(n=>n.classList.toggle('on',ids.has(n.dataset.id)));
-  svg.querySelectorAll('[data-a]').forEach(e=>e.classList.toggle('on',ids.has(e.dataset.a)&&ids.has(e.dataset.b)&&!(f!=='emerg'&&e.dataset.b==='H')));
+  svg.querySelectorAll('[data-a]').forEach(e=>e.classList.toggle('on',ids.has(e.dataset.a)&&ids.has(e.dataset.b)&&!(f!=='emerg'&&e.dataset.b==='H')&&!((F&&F.ex||[]).includes(e.dataset.a+'-'+e.dataset.b))));
   document.querySelectorAll('.card[data-card]').forEach(c=>c.classList.toggle('hlc',!!F&&F.cards.includes(c.dataset.card)));
   document.getElementById('fInfo').textContent=F?F.info:'';
 }
