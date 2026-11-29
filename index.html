@@ -118,6 +118,19 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .side .it.on{background:#0f5c8c;color:#fff}
 .side .badge{margin-left:auto;background:rgba(255,255,255,.12);border-radius:999px;font-size:11px;padding:1px 8px;font-weight:600}
 .side .badge.live{background:#1a7f4b;color:#fff}
+.side .wf{margin:14px 10px 6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px}
+.side .wfh{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9aa6c2;padding:2px 4px 6px}
+.side .wfh b{background:#2f6fa5;color:#fff;border-radius:10px;padding:1px 8px;font-size:11.5px;letter-spacing:0}
+.side .wfh b.emg{background:#c62828;animation:wfp 1.6s infinite}
+@keyframes wfp{50%{box-shadow:0 0 0 4px rgba(198,40,40,.25)}}
+.side .wfi{display:block;width:100%;text-align:left;background:rgba(255,255,255,.04);border:0;border-left:3px solid #2f6fa5;border-radius:6px;color:#dfe5f1;font:inherit;padding:7px 8px;margin:4px 0;cursor:pointer}
+.side .wfi.emg{border-left-color:#e53935;background:rgba(229,57,53,.12)}
+.side .wfi:hover{background:rgba(255,255,255,.1)}
+.side .wfn{display:flex;justify-content:space-between;font-weight:700;font-size:13px}.side .wfn i{font-style:normal;font-weight:400;font-size:11px;color:#9aa6c2}
+.side .wfd{display:block;font-size:11.5px;color:#aab4ca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side .wfmais{width:100%;background:transparent;border:0;color:#8fc1ec;font:inherit;font-size:12px;padding:5px;cursor:pointer;text-align:right}
+.side .wfvazio{font-size:12px;color:#9aa6c2;padding:4px}
+@media (prefers-reduced-motion:reduce){.side .wfh b.emg{animation:none}}
 .side .sfoot{margin-top:auto;padding:14px 20px;font-size:11.5px;color:#7d89a6;border-top:1px solid rgba(255,255,255,.08)}
 .side .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .content{flex:1;min-width:0}
@@ -1094,12 +1107,12 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
 const TAB_PERM={funcionarios:'funcionarios',pendentes:'leilao.ver',leiloes:'leilao.ver',emails:'emails.ver',config:'config',usuarios:'usuarios'};
-const FORM_PERM={sstcfg:'config',material:'cad.editar',grupo:'cad.editar',fornecedor:'cad.editar',preco:'cad.editar',config:'config',leilao:'leilao.criar',req:'req.criar',usuario:'usuarios'};
+const FORM_PERM={notif:'config',sstcfg:'config',material:'cad.editar',grupo:'cad.editar',fornecedor:'cad.editar',preco:'cad.editar',config:'config',leilao:'leilao.criar',req:'req.criar',usuario:'usuarios'};
 // Gestor: aprova as requisições emergenciais (o Administrador também pode)
 const ehGestor=u=>!!u&&(u.perfil==='admin'||!!u.gestor);
 const gestores=()=>db.usuarios.filter(u=>u.ativo!==false&&u.gestor);
@@ -1502,6 +1515,7 @@ function renderAdmin(){
       <small>${esc(db.config.empresa)}</small>
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
+    ${isReq?wfBox():''}
     <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
@@ -1568,9 +1582,89 @@ function vLeiloes(){
 `;
 }
 
+/* ===================== Workflow de aprovação e notificação por e-mail ===================== */
+const quandoEnviada=r=>{const e=(r.log||[]).filter(x=>/^Enviada/.test(x.acao)).pop();return e?e.ts:(r.criadoEm||Date.now());};
+function haQuanto(ts){const m=Math.max(0,Math.round((Date.now()-ts)/60000));if(m<1)return 'agora';if(m<60)return m+' min';const h=Math.floor(m/60);if(h<24)return h+'h'+(m%60?String(m%60).padStart(2,'0'):'');const d=Math.floor(h/24);return d+(d>1?' dias':' dia');}
+function wfPendentes(){return db.requisicoes.filter(r=>podeAprovar(r)).sort((a,b)=>(a.prioridade==='emergencial'?0:1)-(b.prioridade==='emergencial'?0:1)||quandoEnviada(a)-quandoEnviada(b));}
+function wfBox(){
+  const me=usuarioAtual();if(!me||!aprovaAlgo())return '';
+  const L=wfPendentes(),em=L.filter(r=>r.prioridade==='emergencial').length,mostra=L.slice(0,6);
+  return `<div class="wf"><div class="wfh"><span>Workflow · sua aprovação</span>${L.length?`<b class="${em?'emg':''}">${L.length}</b>`:''}</div>
+    ${L.length?mostra.map(r=>`<button class="wfi ${r.prioridade==='emergencial'?'emg':''}" data-act="abrirReq" data-id="${r.id}" title="Abrir ${esc(r.numero)}">
+      <span class="wfn">${r.prioridade==='emergencial'?'🚨 ':''}${esc(r.numero)}<i>${haQuanto(quandoEnviada(r))}</i></span>
+      <span class="wfd">${esc(r.solicitante||'')}${r.obra?' · '+esc(r.obra):r.setor?' · '+esc(r.setor):''}</span>
+      <span class="wfd">${r.itens.length} item(ns)${estimReq(r)?' · '+fmt(estimReq(r)):''}</span></button>`).join('')
+      +(L.length>mostra.length?`<button class="wfmais" data-act="reqAprov">Ver todas (${L.length}) →</button>`:'')
+      :'<div class="wfvazio">✔ Nada aguardando sua aprovação.</div>'}
+    ${ehGestor(me)&&!notifCfg().url&&me.perfil==='admin'?'<div class="wfvazio" style="color:#f0c36a">E-mail ao gestor não configurado (Leilão › Configurações).</div>':''}</div>`;
+}
+// Envio de e-mail pelo Gmail da empresa (Google Apps Script publicado como app da Web)
+const notifCfg=()=>db.config.notif||{};
+function scriptNotif(chave){return `// Partner Compras — envio automático de e-mails (cole no Google Apps Script)
+const CHAVE = '${chave}';
+function doPost(e) {
+  const d = JSON.parse(e.postData.contents);
+  if (d.chave !== CHAVE) return ContentService.createTextOutput('negado');
+  const para = String(d.para || '').split(',').map(s => s.trim())
+    .filter(s => /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(s)).slice(0, 10);
+  if (!para.length) return ContentService.createTextOutput('sem destinatario');
+  MailApp.sendEmail({ to: para.join(','), subject: String(d.assunto || '').slice(0, 200),
+    htmlBody: String(d.html || '').slice(0, 30000), name: 'Partner Compras' });
+  return ContentService.createTextOutput('ok');
+}
+function testar() { MailApp.sendEmail(Session.getActiveUser().getEmail(), 'Partner Compras: teste', 'Envio funcionando.'); }`;}
+async function enviarEmail(para,assunto,html){
+  const c=notifCfg();if(!c.url||!c.chave||c.ativo===false)return false;
+  await fetch(c.url,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({chave:c.chave,para:para.join(','),assunto,html})});
+  return true;
+}
+function destinatariosGestor(){
+  let L=gestores().filter(u=>u.email);if(!L.length)L=db.usuarios.filter(u=>u.ativo!==false&&u.perfil==='admin'&&u.email);
+  const ex=(notifCfg().extra||'').split(/[,;\s]+/).filter(x=>x.includes('@'));
+  return [...new Set([...L.map(u=>u.email.trim()),...ex])];
+}
+function emailReq(r){
+  const link=(NUVEM?location.origin+location.pathname:URL_APP)+'?modulo=req';
+  const linhas=r.itens.map(x=>{const m=mat(x.mat);return `<tr><td style="padding:6px 8px;border-bottom:1px solid #e5e8ef">${esc(m.nome)}${x.tam?' · tam. '+esc(x.tam):''}</td><td style="padding:6px 8px;border-bottom:1px solid #e5e8ef;text-align:right">${fmtN(x.qtd)} ${esc(m.unidade||'')}</td></tr>`;}).join('');
+  return `<div style="font-family:Arial,sans-serif;max-width:620px;color:#1c2333">
+  <div style="background:#b3261e;color:#fff;padding:14px 18px;border-radius:8px 8px 0 0;font-size:17px"><b>🚨 Requisição emergencial ${esc(r.numero)}</b><br><span style="font-size:13px">aguardando sua aprovação</span></div>
+  <div style="border:1px solid #e5e8ef;border-top:0;padding:16px 18px;border-radius:0 0 8px 8px">
+  <p style="margin:0 0 10px"><b>Solicitante:</b> ${esc(r.solicitante||'')}${r.setor?'<br><b>Setor:</b> '+esc(r.setor):''}${r.obra?'<br><b>Obra/local:</b> '+esc(r.obra):''}${r.dataNec?'<br><b>Necessário até:</b> '+dataBR(r.dataNec):''}</p>
+  ${r.justificativa?`<p style="margin:0 0 10px"><b>Justificativa:</b> ${esc(r.justificativa)}</p>`:''}
+  <table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr><th style="text-align:left;padding:6px 8px;background:#f2f4f8">Material</th><th style="text-align:right;padding:6px 8px;background:#f2f4f8">Quantidade</th></tr></thead><tbody>${linhas}</tbody></table>
+  ${estimReq(r)?`<p style="margin:10px 0 0">Valor estimado (último preço): <b>${fmt(estimReq(r))}</b></p>`:''}
+  <p style="margin:18px 0"><a href="${link}" style="background:#0f5c8c;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:bold">Abrir e aprovar no Partner Compras</a></p>
+  <p style="font-size:12px;color:#6b7280;margin:0">Enviado automaticamente pelo Partner Compras — ${esc(db.config.empresa)}. Entre no módulo Requisição de Compras › Workflow para aprovar ou reprovar.</p></div></div>`;
+}
+// chamada sempre que uma requisição emergencial é enviada ao gestor
+function notificarGestor(r){
+  const c=notifCfg();if(!c.url||!c.chave||c.ativo===false){logReq(r,'Notificação por e-mail não enviada','envio automático não configurado','Sistema');return;}
+  const para=destinatariosGestor();if(!para.length){logReq(r,'Notificação por e-mail não enviada','nenhum gestor com e-mail cadastrado','Sistema');toast('Nenhum gestor tem e-mail cadastrado: a notificação não foi enviada.',true);return;}
+  enviarEmail(para,`🚨 Requisição emergencial ${r.numero} aguardando sua aprovação`,emailReq(r))
+    .then(()=>{const x=db.requisicoes.find(y=>y.id===r.id)||r;logReq(x,'Notificação por e-mail enviada ao gestor',para.join(', '),'Sistema');save();render();})
+    .catch(()=>{const x=db.requisicoes.find(y=>y.id===r.id)||r;logReq(x,'Falha ao enviar e-mail ao gestor','sem conexão com o serviço de envio','Sistema');save();toast('Não foi possível enviar o e-mail ao gestor.',true);});
+}
+function vNotif(){
+  const c=notifCfg(),chave=c.chave||ui.novaChave||(ui.novaChave=uid()+uid());
+  return `<div class="card" id="cfgNotif"><h2>Notificações por e-mail</h2>
+    <p class="small muted" style="margin-top:0">Sempre que uma requisição <b>emergencial</b> é enviada, o sistema manda um e-mail automático para os <b>gestores</b> (e-mail do cadastro de usuários). O envio sai de uma conta Gmail da empresa, sem custo (limite do Google: 100 e-mails por dia em contas gratuitas).</p>
+    <form data-form="notif"><div class="grid">
+      <div style="grid-column:1/-1"><label>Endereço do serviço de envio (URL do app da Web do Google Apps Script)</label><input name="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.url||'')}"></div>
+      <div><label>Chave de segurança</label><input name="chave" value="${esc(chave)}" readonly style="font-family:Consolas,monospace"></div>
+      <div><label>Também enviar para (opcional)</label><input name="extra" placeholder="compras@empresa.com.br" value="${esc(c.extra||'')}"></div>
+      <div><label>Situação</label><label style="display:flex;gap:6px;align-items:center;margin:0;padding-top:6px;color:var(--ink);font-weight:400;font-size:14px"><input type="checkbox" name="ativo" ${c.ativo!==false?'checked':''}> Envio automático ligado</label></div></div>
+      <p class="small muted">Gestores que recebem hoje: ${destinatariosGestor().map(esc).join(', ')||'<span class="lose">nenhum gestor com e-mail — cadastre o e-mail em Usuários e acessos</span>'}</p>
+      <div class="row"><button class="btn">Salvar</button><button type="button" class="btn sec" data-act="notifTeste">Enviar e-mail de teste</button><button type="button" class="btn sec" data-act="copiar" data-v="${esc(scriptNotif(chave))}">Copiar código do script</button></div></form>
+    <details style="margin-top:12px"><summary class="small" style="cursor:pointer"><b>Como configurar (uma vez, ~5 minutos)</b></summary><ol class="small" style="line-height:1.7">
+      <li>Entre na conta Gmail que vai enviar os avisos e abra <b>script.google.com</b> › <b>Novo projeto</b>.</li>
+      <li>Apague o conteúdo, clique em <b>Copiar código do script</b> aqui e cole lá. Salve.</li>
+      <li>Clique em <b>Implantar › Nova implantação</b> › tipo <b>App da Web</b>. Executar como: <b>Eu</b>; Quem pode acessar: <b>Qualquer pessoa</b>. Clique em <b>Implantar</b> e autorize o acesso ao Gmail.</li>
+      <li>Copie a <b>URL do app da Web</b> (termina em /exec), cole no campo acima e clique em <b>Salvar</b>. Depois use <b>Enviar e-mail de teste</b>.</li></ol>
+      <p class="small muted">A chave de segurança impede que outras pessoas usem esse endereço para enviar e-mails. Se gerar uma nova chave, copie o script de novo.</p></details></div>`;
+}
 function vConfig(){
   const c=sstCfg();
-  return `<div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
+  return `${vNotif()}<div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
     <form data-form="sstcfg"><div class="grid"><div><label>ID do projeto Firebase</label><input name="projectId" value="${esc(c.projectId)}"></div>
     <div><label>Chave da API web (apiKey)</label><input name="apiKey" value="${esc(c.apiKey)}"></div><div><label>Documento</label><input name="doc" value="${esc(c.doc)}"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn">Salvar</button><button type="button" class="btn sec" data-act="sstPadrao">Restaurar padrão</button></div></form></div>
@@ -2055,6 +2149,9 @@ document.addEventListener('click',e=>{
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
     case 'reqAprov':ui={...ui,tab:'requisicoes',view:null,id:null,reqFiltro:'enviada'};window.scrollTo(0,0);break;
     case 'minhaSenha':ui.minhaSenha=true;break;
+    case 'notifTeste':{const para=destinatariosGestor();if(!notifCfg().url)return toast('Salve primeiro a URL do serviço de envio.',true);if(!para.length)return toast('Nenhum gestor com e-mail cadastrado.',true);
+      enviarEmail(para,'Partner Compras: teste de notificação',`<p>Teste de envio automático do <b>Partner Compras</b> (${esc(db.config.empresa)}).</p><p>Você receberá um aviso como este sempre que houver uma requisição <b>emergencial</b> aguardando aprovação.</p>`)
+        .then(()=>toast('E-mail de teste enviado para: '+para.join(', ')+'. Confira a caixa de entrada (e o spam).')).catch(()=>toast('Falha ao chamar o serviço de envio.',true));return;}
     case 'bioAtivar':return bioAtivar();
     case 'bioDesativar':return bioDesativar();
     case 'bioEntrar':return bioEntrar(el.dataset.mod);
@@ -2101,7 +2198,7 @@ document.addEventListener('click',e=>{
       if(a==='reqPrint')return imprimirReq(r);
       if(a==='reqLeilao')return gerarLeilaoDeReqs([r.id]);
       if(a==='reqEnviar'&&r.prioridade!=='emergencial'&&catsForaAgora(r.itens).length)return toast(msgForaCal(catsForaAgora(r.itens)),true);
-      if(a==='reqEnviar'){r.status='enviada';logReq(r,r.prioridade==='emergencial'?'Enviada ao gestor (emergencial)':'Enviada para aprovação','',r.solicitante);toast(r.prioridade==='emergencial'?'Requisição emergencial enviada ao gestor para aprovação.':'Requisição enviada para aprovação.');}
+      if(a==='reqEnviar'){r.status='enviada';logReq(r,r.prioridade==='emergencial'?'Enviada ao gestor (emergencial)':'Enviada para aprovação','',r.solicitante);if(r.prioridade==='emergencial')notificarGestor(r);toast(r.prioridade==='emergencial'?'Requisição emergencial enviada ao gestor para aprovação.':'Requisição enviada para aprovação.');}
       if((a==='reqAprovar'||a==='reqReprovar')&&!podeAprovar(r))return toast(r.prioridade==='emergencial'?'Requisição emergencial: somente o gestor pode aprovar ou reprovar.':'Seu perfil não pode aprovar requisições.',true);
       if(a==='reqAprovar'){const c=prompt('Comentário da aprovação (opcional):','');if(c===null)return;r.status='aprovada';logReq(r,r.prioridade==='emergencial'?'Aprovada pelo gestor':'Aprovada',c,usuarioComprador());toast('Requisição aprovada e encaminhada ao setor de compras.');}
       if(a==='reqReprovar'){const c=prompt('Motivo da reprovação:','');if(c===null)return;if(!c.trim())return toast('Informe o motivo da reprovação.',true);r.status='reprovada';logReq(r,r.prioridade==='emergencial'?'Reprovada pelo gestor':'Reprovada',c,usuarioComprador());}
@@ -2207,6 +2304,8 @@ document.addEventListener('submit',e=>{
   if(FORM_PERM[t]&&!can(FORM_PERM[t]))return toast('Seu perfil não tem permissão para esta ação.',true);
   const g0=k=>(fd.get(k)||'').toString().trim();
   if(NUVEM){if(t==='setupNuvem')return setupNuvem(form,fd);if(t==='login')return loginNuvem(form,fd);if(t==='usuario')return salvarUsuarioNuvem(form,fd);if(t==='minhaSenha')return minhaSenhaNuvem(form,fd);if(t==='setup')return;}
+  if(t==='notif'){const url=g0('url');if(url&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return toast('Use a URL do app da Web do Google Apps Script (https://script.google.com/…/exec).',true);
+    db.config.notif={url,chave:g0('chave'),extra:g0('extra'),ativo:!!fd.get('ativo'),por:usuarioComprador(),em:Date.now()};ui.novaChave=null;save();toast('Notificações por e-mail salvas.');return render();}
   if(t==='sstcfg'){db.config.sst={projectId:g0('projectId')||SST_PADRAO.projectId,apiKey:g0('apiKey')||SST_PADRAO.apiKey,doc:g0('doc')||SST_PADRAO.doc};save();toast('Integração com o SST salva.');return render();}
   if(t==='setup'){if(db.usuarios.length)return render();
     const err=m=>{document.getElementById('authErr').textContent=m;};
@@ -2239,7 +2338,7 @@ document.addEventListener('submit',e=>{
     if(!r){db.seqReq=(db.seqReq||0)+1;r={id:uid(),numero:'REQ-'+String(db.seqReq).padStart(4,'0'),status:'rascunho',criadoEm:Date.now(),criadoPor:(usuarioAtual()||{}).id,log:[]};db.requisicoes.unshift(r);logReq(r,'Criada','',o.solicitante);}
     else logReq(r,'Editada','',o.solicitante);
     Object.assign(r,o);
-    if(e.submitter&&e.submitter.value==='enviar'){r.status='enviada';logReq(r,r.prioridade==='emergencial'?'Enviada ao gestor (emergencial)':'Enviada para aprovação','',r.solicitante);toast(r.prioridade==='emergencial'?r.numero+' é emergencial: enviada ao gestor para aprovação.':r.numero+' enviada para aprovação.');}else toast(r.numero+' salva como rascunho.');
+    if(e.submitter&&e.submitter.value==='enviar'){r.status='enviada';logReq(r,r.prioridade==='emergencial'?'Enviada ao gestor (emergencial)':'Enviada para aprovação','',r.solicitante);if(r.prioridade==='emergencial')notificarGestor(r);toast(r.prioridade==='emergencial'?r.numero+' é emergencial: enviada ao gestor para aprovação.':r.numero+' enviada para aprovação.');}else toast(r.numero+' salva como rascunho.');
     save();ui={...ui,mod:'req',tab:'requisicoes',view:'det',id:r.id,reqDraft:null};}
   else if(t==='preco'){const v=Math.round(parseFloat(g('valor'))*100)/100;if(!(v>0))return toast('Informe um valor válido.',true);
     const ts=new Date((g('data')||new Date().toISOString().slice(0,10))+'T12:00').getTime();
