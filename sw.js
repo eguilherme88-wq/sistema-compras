@@ -5,7 +5,7 @@
  *  - não intercepta pedidos de outros endereços (Firebase, CDN etc.).
  * © Partner Sistemas Modulares. Todos os direitos reservados.
  */
-const VERSAO = 'partner-compras-v4';
+const VERSAO = 'partner-compras-v5';
 const PREFIXO = 'partner-compras-';
 const ARQUIVOS = [
   './',

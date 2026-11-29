@@ -1018,7 +1018,7 @@ function renderAdmin(){
     ${it('grupos','Grupos',db.grupos.length,'tab',ui.tab==='grupos')}
     ${it('fornecedores','Fornecedores',db.fornecedores.length,'tab',ui.tab==='fornecedores')}
     <div class="sec">Comunicação</div>
-    ${can('emails.ver')?it('emails','E-mails enviados',db.emails.length||'','tab',ui.tab==='emails'):'<div class="small" style="padding:4px 20px;color:#7d89a6">sem acesso</div>'}
+    ${can('emails.ver')?it('emails','Convites',convitePendentes()?convitePendentes()+' a enviar':(db.emails.length||''),'tab',ui.tab==='emails',false):'<div class="small" style="padding:4px 20px;color:#7d89a6">sem acesso</div>'}
     ${can('config')||can('usuarios')||can('funcionarios')?'<div class="sec">Sistema</div>':''}
     ${can('funcionarios')?it('funcionarios','Funcionários',(db.funcionarios||[]).filter(f=>f.ativo&&!f.removidoSst).length||'','tab',ui.tab==='funcionarios'):''}
     ${can('usuarios')?it('usuarios','Usuários e acessos',db.usuarios.length,'tab',ui.tab==='usuarios'):''}
@@ -1031,7 +1031,7 @@ function renderAdmin(){
     <div class="sfoot"><div><span class="dot" style="background:${storageOK?'#2fbf71':'#e0a030'}"></span>${storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
-  const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'E-mails enviados',config:'Configurações'};
+  const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
   let titulo=ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
@@ -1189,7 +1189,8 @@ function vFornecedores(){
     <div><label>Razão social *</label><input name="razao" required value="${v('razao')}"></div>
     <div><label>CNPJ</label><input name="cnpj" placeholder="00.000.000/0000-00" value="${v('cnpj')}"></div>
     <div><label>Contato</label><input name="contato" value="${v('contato')}"></div>
-    <div><label>E-mail *</label><input name="email" type="email" required value="${v('email')}"></div></div>
+    <div><label>E-mail *</label><input name="email" type="email" required value="${v('email')}"></div>
+    <div><label>WhatsApp (com DDD)</label><input name="whats" inputmode="tel" placeholder="(48) 99999-0000" value="${v('whats')}"></div></div>
     ${ed?'<p class="small muted">Os links de leilões já enviados continuam válidos após a edição.</p>':''}
     <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar fornecedor'}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
   <div class="card"><h2>Fornecedores cadastrados (${db.fornecedores.length})</h2>${db.fornecedores.length?`<div class="tw"><table><thead><tr><th>Razão social</th><th>CNPJ</th><th>Contato</th><th>E-mail</th><th></th></tr></thead><tbody>
@@ -1197,18 +1198,34 @@ function vFornecedores(){
     </tbody></table></div>`:'<div class="empty">Nenhum fornecedor cadastrado.</div>'}</div>`;
 }
 
+/* Envio dos convites: Gmail, Outlook, WhatsApp ou programa de e-mail do computador */
+const ICON_ENV={gmail:'✉️ Gmail',outlook:'📧 Outlook',whats:'💬 WhatsApp',mailto:'🖥️ Programa de e-mail'};
+function linksEnvio(e){
+  const f=forn(e.forn),to=encodeURIComponent(e.para||''),su=encodeURIComponent(e.assunto),bo=encodeURIComponent(e.corpo);
+  const fone=String(f.whats||'').replace(/\D/g,''),foneInt=fone?(fone.length<=11?'55'+fone:fone):'';
+  return {gmail:`https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${bo}`,
+    outlook:`https://outlook.office.com/mail/deeplink/compose?to=${to}&subject=${su}&body=${bo}`,
+    whats:`https://wa.me/${foneInt}?text=${encodeURIComponent(e.assunto+'\n\n'+e.corpo)}`,
+    mailto:`mailto:${to}?subject=${su}&body=${bo}`};
+}
+function botoesEnvio(e,compacto){
+  const L=linksEnvio(e);
+  return ['gmail','outlook','whats','mailto'].filter(k=>!compacto||k!=='mailto').map(k=>`<a class="btn sm ${k==='gmail'?'':'sec'}" href="${L[k]}" ${k==='mailto'?'':'target="_blank" rel="noopener"'} data-act="marcarEnviado" data-id="${e.id}" data-v="${k}">${ICON_ENV[k]}</a>`).join('');
+}
+const statusEnvio=e=>e&&e.enviadoEm?`<span class="tag t-ativo" style="text-transform:none">✔ enviado ${new Date(e.enviadoEm).toLocaleDateString('pt-BR')} · ${esc((ICON_ENV[e.via]||'').replace(/^\S+\s/,''))}</span>`:'<span class="tag t-fechado" style="text-transform:none">⚠ não enviado</span>';
+const convitePendentes=()=>db.emails.filter(e=>!e.enviadoEm&&(db.leiloes.find(l=>l.id===e.leilao)||{}).status==='ativo').length;
 function vEmails(){
-  return `<div class="card"><h2>E-mails de convite</h2>
-  <p class="note">Cada convite contém um link exclusivo para o portal do fornecedor. Use “Abrir no e-mail” para enviar pelo seu programa de e-mail (Outlook, Gmail etc.) ou copie o link.</p>
+  const pend=convitePendentes();
+  return `<div class="card"><h2>Convites aos fornecedores</h2>
+  <p class="note">O sistema <b>não envia e-mails sozinho</b>: ele prepara o convite com o link exclusivo de cada fornecedor, e você envia por um dos botões — <b>Gmail</b>, <b>Outlook</b> (abrem no navegador, já preenchidos) ou <b>WhatsApp</b>. Ao clicar, o convite fica marcado como enviado.</p>
+  ${pend?`<div class="note warn" style="margin-top:8px">⚠ ${pend} convite(s) de leilões ativos ainda não foram enviados.</div>`:''}
   ${db.emails.length?db.emails.map(e=>{const l=db.leiloes.find(x=>x.id===e.leilao);
-    const mailto=`mailto:${encodeURIComponent(e.para)}?subject=${encodeURIComponent(e.assunto)}&body=${encodeURIComponent(e.corpo)}`;
-    return `<div style="border-top:1px solid var(--line);padding:12px 0"><div class="row"><div class="sp"><b>${esc(e.assunto)}</b><div class="small muted">Para: ${esc(forn(e.forn).razao)} &lt;${esc(e.para)}&gt; · ${hora(e.ts)}${l?'':' · leilão removido'}</div></div>
-      <a class="btn sm" href="${mailto}">Abrir no e-mail</a>
+    return `<div style="border-top:1px solid var(--line);padding:12px 0"><div class="row"><div class="sp"><b>${esc(e.assunto)}</b> ${statusEnvio(e)}<div class="small muted">Para: ${esc(forn(e.forn).razao)} &lt;${esc(e.para)}&gt;${forn(e.forn).whats?' · WhatsApp '+esc(forn(e.forn).whats):''} · gerado ${hora(e.ts)}${l?'':' · leilão removido'}</div></div></div>
+      <div class="row" style="margin-top:8px">${botoesEnvio(e)}
       <button class="btn sm sec" data-act="copiar" data-v="${esc(e.link)}">Copiar link</button>
-      <button class="btn sm sec" data-act="portal" data-t="${esc(e.link.split('#portal/')[1])}">Abrir portal</button>
-      <button class="btn sm sec" data-act="novaAba" data-v="${esc(e.link)}" title="Simula o fornecedor em outra aba">Nova aba ↗</button></div>
+      <button class="btn sm sec" data-act="portal" data-t="${esc(e.link.split('#portal/')[1])}">Ver portal</button></div>
       <details style="margin-top:6px"><summary>Ver mensagem</summary><pre>${esc(e.corpo)}</pre></details></div>`;}).join('')
-  :'<div class="empty">Nenhum convite enviado ainda. Os convites são gerados ao publicar um leilão.</div>'}</div>`;
+  :'<div class="empty">Nenhum convite ainda. Os convites são gerados ao publicar um leilão.</div>'}</div>`;
 }
 
 function vReqs(){
@@ -1360,8 +1377,12 @@ function vDetalhe(l){
     ${l.assinaturas.map(a=>`<tr><td><b>${esc(a.razao)}</b><div class="small muted">${esc(a.cnpj)}</div></td><td>${a.itens.map(x=>x+1).join(', ')}</td><td class="num">${fmt(a.total)}</td><td class="small">${new Date(a.ts).toLocaleString('pt-BR')}</td><td><span class="tag t-ativo" style="text-transform:none;font-family:Consolas,monospace">✔ ${codigo(a.hash)}</span></td></tr>`).join('')}
     ${l.assinaturaComprador?`<tr style="background:var(--soft)"><td><b>${esc(l.assinaturaComprador.empresa)}</b> <span class="tag t-aberto">comprador</span><div class="small muted">${esc(l.assinaturaComprador.responsavel||'responsável não informado')}${l.assinaturaComprador.cnpj?' · '+esc(l.assinaturaComprador.cnpj):''}</div></td><td>homologação</td><td class="num">${fmt(resumo(l).total)}</td><td class="small">${new Date(l.assinaturaComprador.ts).toLocaleString('pt-BR')}</td><td><span class="tag t-aberto" style="text-transform:none;font-family:Consolas,monospace">✔ ${codigo(l.assinaturaComprador.hash)}</span></td></tr>`:''}
     </tbody></table></div><p class="small muted">Geradas automaticamente no encerramento. Código do documento: <b>${codigo(l.hashDoc)}</b></p></div>`;
-  h+=`<div class="card"><h2>Fornecedores convidados</h2><div class="tw"><table><thead><tr><th>Fornecedor</th><th>E-mail</th><th class="num">Lances</th><th></th></tr></thead><tbody>
-    ${l.convidados.map(c=>{const f=forn(c.forn),link=linkPortal(c.token);return `<tr><td><b>${esc(f.razao)}</b></td><td>${esc(f.email)}</td><td class="num">${l.lances.filter(b=>b.forn===c.forn).length}</td>
+  const pendL=l.status==='ativo'?l.convidados.filter(c=>{const e=db.emails.find(x=>x.leilao===l.id&&x.forn===c.forn);return e&&!e.enviadoEm;}).length:0;
+  h+=`<div class="card"><h2>Fornecedores convidados</h2>
+    ${pendL?`<div class="note warn" style="margin-bottom:10px">⚠ <b>${pendL} convite(s) ainda não enviado(s).</b> O fornecedor só recebe o link quando você clica em Gmail, Outlook ou WhatsApp.</div>`:''}
+    <div class="tw"><table><thead><tr><th>Fornecedor</th><th>Convite</th><th class="num">Lances</th><th></th></tr></thead><tbody>
+    ${l.convidados.map(c=>{const f=forn(c.forn),link=linkPortal(c.token),em=db.emails.find(x=>x.leilao===l.id&&x.forn===c.forn);return `<tr><td><b>${esc(f.razao)}</b><div class="small muted">${esc(f.email)}${f.whats?' · '+esc(f.whats):''}</div></td>
+      <td>${l.status==='rascunho'||!em?'<span class="small muted">—</span>':`${statusEnvio(em)}<div class="row" style="margin-top:6px;gap:4px">${botoesEnvio(em,true)}</div>`}</td><td class="num">${l.lances.filter(b=>b.forn===c.forn).length}</td>
       <td class="num">${l.status==='rascunho'?'<span class="small muted">link gerado ao publicar</span>':`<div class="row" style="justify-content:flex-end"><button class="btn sm" data-act="portal" data-t="${esc(c.token)}">Abrir portal</button><button class="btn sm sec" data-act="novaAba" data-v="${esc(link)}">Nova aba ↗</button><button class="btn sm sec" data-act="copiar" data-v="${esc(link)}">Copiar link</button></div>`}</td></tr>`;}).join('')}
   </tbody></table></div></div>`;
   const hist=l.lances.filter(b=>b.rodada<=r).slice().reverse();
@@ -1577,6 +1598,8 @@ document.addEventListener('click',e=>{
       if(!confirm('Limpar o calendário de compras? Sem calendário, todas as categorias ficam liberadas.'))return;db.calCat={};save();toast('Calendário limpo.');break;
     case 'calColuna':{if(!podeCalendario())return toast('Somente Administrador e Master alteram o calendário.',true);
       const k=el.dataset.v;db.calCat=db.calCat||{};db.calCat[k]=db.grupos.map(g=>g.id);db.calPor=usuarioComprador();save();toast(`Todas as categorias liberadas na ${k}ª semana.`);break;}
+    case 'marcarEnviado':{const em=db.emails.find(x=>x.id===el.dataset.id);if(em){em.enviadoEm=Date.now();em.via=el.dataset.v;save();}
+      toast(el.dataset.v==='whats'?'Escolha o contato no WhatsApp e envie a mensagem.':'Confira a mensagem e clique em Enviar no seu e-mail.');setTimeout(render,400);return;}
     case 'inicio':ui={mod:null,tab:'leiloes',view:null,id:null};window.scrollTo(0,0);break;
     case 'modulo':ui={mod:el.dataset.v,tab:el.dataset.tab||(el.dataset.v==='req'?'requisicoes':(db.requisicoes.some(r=>r.status==='aprovada')?'pendentes':'leiloes')),view:null,id:null,reqFiltro:null};window.scrollTo(0,0);break;
     case 'abrirLeilao':ui={...ui,tab:'leiloes',view:'det',id:el.dataset.id};window.scrollTo(0,0);break;
@@ -1613,7 +1636,7 @@ document.addEventListener('click',e=>{
     case 'delForn':
       if(db.leiloes.some(x=>x.status!=='encerrado'&&x.convidados.some(c=>c.forn===el.dataset.id)))return toast('Fornecedor convidado para leilão não encerrado.',true);
       db.fornecedores=db.fornecedores.filter(f=>f.id!==el.dataset.id);save();break;
-    case 'publicar':if(l){publicar(l);save();toast(`Leilão publicado. ${l.convidados.length} convite(s) gerado(s) na aba “E-mails enviados”.`);}break;
+    case 'publicar':if(l){publicar(l);save();toast(`Leilão publicado. Agora envie os ${l.convidados.length} convite(s) pelos botões Gmail, Outlook ou WhatsApp.`);}break;
     case 'excluirLeilao':if(l&&confirm('Excluir este rascunho?')){db.requisicoes.filter(r=>r.leilaoId===l.id).forEach(r=>{r.status='aprovada';r.leilaoId=null;logReq(r,'Leilão excluído — volta para aprovada','',usuarioComprador());});db.leiloes=db.leiloes.filter(x=>x!==l);ui.view=null;save();}break;
     case 'fecharRodada':if(l){fecharRodada(l);save();toast('Rodada encerrada e propostas reveladas.');}break;
     case 'encerrar':if(l&&confirm('Encerrar o leilão agora?')){finalizar(l);save();toast('Leilão encerrado. Assinatura eletrônica do(s) vencedor(es) registrada.');}break;
@@ -1743,7 +1766,7 @@ document.addEventListener('submit',e=>{
     const o={tamanhos:g('tamanhos'),grupo:gr.id,codigo:g('codigo'),nome:g('nome'),unidade:g('unidade'),espec:g('espec'),ca:gr.ca?g('ca'):'',caValidade:gr.ca?g('caValidade'):'',fabricante:gr.ca?g('fabricante'):''};
     if(gr.ca&&o.caValidade&&caVencido(o))toast('Atenção: o CA informado está vencido.',true);const x=db.materiais.find(m=>m.id===form.dataset.id);
     if(x){Object.assign(x,o);ui.editMat=null;toast('Material atualizado.');}else{db.materiais.push({id:uid(),...o});toast('Material cadastrado.');}save();}
-  else if(t==='fornecedor'){const o={razao:g('razao'),cnpj:g('cnpj'),contato:g('contato'),email:g('email')};const x=db.fornecedores.find(f=>f.id===form.dataset.id);
+  else if(t==='fornecedor'){const o={razao:g('razao'),cnpj:g('cnpj'),contato:g('contato'),email:g('email'),whats:g('whats')};const x=db.fornecedores.find(f=>f.id===form.dataset.id);
     if(x){Object.assign(x,o);ui.editForn=null;toast('Fornecedor atualizado.');}else{db.fornecedores.push({id:uid(),...o});toast('Fornecedor cadastrado.');}save();}
   else if(t==='config'){db.config.empresa=g('empresa')||db.config.empresa;db.config.comprador=g('comprador');db.config.cnpj=g('cnpj');db.config.responsavel=g('responsavel');db.config.cargo=g('cargo');save();toast('Configurações salvas.');}
   else if(t==='leilao'){
@@ -1761,7 +1784,7 @@ document.addEventListener('submit',e=>{
       grupos:gSel.map(x=>x.id),gruposNomes:gSel.map(x=>x.nome),revelar:g('revelar')||'preco',formaPag:g('formaPag'),prazoPag:g('prazoPag'),frete:g('frete'),condicoes:g('condicoes'),prazoEntrega:Math.max(1,parseInt(g('prazoEntrega'))||10),localEntrega:g('localEntrega'),itens,convidados,lances:[],status:'rascunho',rodada:1,criado:Date.now()};
     db.leiloes.unshift(l);db.config.ultCond={formaPag:l.formaPag,prazoPag:l.prazoPag,frete:l.frete};
     if(ui.prefill&&ui.prefill.reqIds){l.requisicoes=ui.prefill.reqIds;db.requisicoes.filter(r=>l.requisicoes.includes(r.id)).forEach(r=>{r.status='emLeilao';r.leilaoId=l.id;logReq(r,'Incluída em leilão',l.titulo,usuarioComprador());});}
-    if(e.submitter&&e.submitter.value==='publicar'){publicar(l);toast(`Leilão publicado. ${convidados.length} convite(s) gerado(s).`);}else toast('Rascunho salvo.');
+    if(e.submitter&&e.submitter.value==='publicar'){publicar(l);toast(`Leilão publicado. Agora envie os ${convidados.length} convite(s) pelos botões Gmail, Outlook ou WhatsApp.`);}else toast('Rascunho salvo.');
     save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:'det',id:l.id};
   }
   render();
