@@ -118,6 +118,12 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .side .it.on{background:#0f5c8c;color:#fff}
 .side .badge{margin-left:auto;background:rgba(255,255,255,.12);border-radius:999px;font-size:11px;padding:1px 8px;font-weight:600}
 .side .badge.live{background:#1a7f4b;color:#fff}
+.wfc.emg{border-left:5px solid var(--bad)}
+.wfsteps{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 4px}
+.wfst{font-size:12px;padding:4px 10px 4px 14px;background:var(--soft,#eef1f6);color:var(--mut);clip-path:polygon(0 0,calc(100% - 8px) 0,100% 50%,calc(100% - 8px) 100%,0 100%,8px 50%)}
+.wfst.on{background:var(--c,#2f6fa5);color:#fff;font-weight:600}
+.wfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.wfgrid span{display:block;font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.wfgrid b{font-size:14.5px}
 .side .wf{margin:14px 10px 6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:9px;padding:8px}
 .side .wfh{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9aa6c2;padding:2px 4px 6px}
 .side .wfh b{background:#2f6fa5;color:#fff;border-radius:10px;padding:1px 8px;font-size:11.5px;letter-spacing:0}
@@ -1339,6 +1345,7 @@ const ICON={
   funcionarios:'<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2.5"/><line x1="13" y1="10" x2="18" y2="10"/><line x1="13" y1="14" x2="17" y2="14"/>',
   usuarios:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   home:'<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  workflow:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v4a2 2 0 0 0 2 2h7"/><polyline points="12 12 15 15 12 18"/>',
   aprov:'<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   pendentes:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
   config:'<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>'
@@ -1490,7 +1497,7 @@ function renderAdmin(){
     <div class="sec">Requisições</div>
     ${it('requisicoes','Requisições',db.requisicoes.length||'','tab',ui.tab==='requisicoes'&&ui.view!=='form'&&ui.reqFiltro!=='enviada')}
     ${can('req.criar')?it('novo','Nova requisição',null,'novaReq',ui.view==='form'&&!(ui.reqDraft&&ui.reqDraft.id)):''}
-    ${aprovaAlgo()?it('aprov','Aprovações',nEnv?nEnv+' pendente'+(nEnv>1?'s':''):'','reqAprov',ui.tab==='requisicoes'&&ui.reqFiltro==='enviada'&&ui.view!=='form',nEnv>0):''}
+    ${aprovaAlgo()?it('workflow','Workflow',nEnv?nEnv+' pendente'+(nEnv>1?'s':''):'','tab',ui.tab==='workflow',nEnv>0):''}
     ${it('calendario','Calendário de compras',calAtivo()?semanaDoMes()+'ª sem.':'','tab',ui.tab==='calendario',calAtivo()&&(calCfg()[semanaDoMes()]||[]).length>0)}
     ${can('usuarios')||can('funcionarios')?'<div class="sec">Sistema</div>':''}
     ${can('funcionarios')?it('funcionarios','Funcionários',(db.funcionarios||[]).filter(f=>f.ativo&&!f.removidoSst).length||'','tab',ui.tab==='funcionarios'):''}
@@ -1515,12 +1522,11 @@ function renderAdmin(){
       <small>${esc(db.config.empresa)}</small>
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
-    ${isReq?wfBox():''}
     <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
   const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
-  let titulo=ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
+  let titulo=ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
   if(isReq&&ui.view==='form'){titulo=ui.reqDraft&&ui.reqDraft.id?'Editar requisição':'Nova requisição';}
@@ -1530,6 +1536,7 @@ function renderAdmin(){
   if(ui.tab==='funcionarios'&&can('funcionarios'))body=vFuncionarios();
   else if(ui.tab==='usuarios'&&can('usuarios'))body=vUsuarios();
   else if(isReq&&ui.tab==='calendario')body=vCalendario();
+  else if(isReq&&ui.tab==='workflow')body=vWorkflow();
   else if(isReq)body=ui.view==='form'?vReqForm():(ui.view==='det'&&rq)?vReqDet(rq):vReqs();
   else if(ui.tab==='pendentes')body=(ui.view==='det'&&rq)?vReqDet(rq):vPendentes();
   else if(ui.tab==='materiais')body=vMateriais();
@@ -1661,6 +1668,35 @@ function vNotif(){
       <li>Clique em <b>Implantar › Nova implantação</b> › tipo <b>App da Web</b>. Executar como: <b>Eu</b>; Quem pode acessar: <b>Qualquer pessoa</b>. Clique em <b>Implantar</b> e autorize o acesso ao Gmail.</li>
       <li>Copie a <b>URL do app da Web</b> (termina em /exec), cole no campo acima e clique em <b>Salvar</b>. Depois use <b>Enviar e-mail de teste</b>.</li></ol>
       <p class="small muted">A chave de segurança impede que outras pessoas usem esse endereço para enviar e-mails. Se gerar uma nova chave, copie o script de novo.</p></details></div>`;
+}
+function vWorkflow(){
+  const me=usuarioAtual();if(!aprovaAlgo())return '<div class="card"><div class="empty">Seu perfil não aprova requisições.</div></div>';
+  const L=wfPendentes(),em=L.filter(r=>r.prioridade==='emergencial'),velha=L.length?Math.min(...L.map(quandoEnviada)):null;
+  const nomeMe=me.nome,dec=[];
+  db.requisicoes.forEach(r=>(r.log||[]).forEach(x=>{if(/^(Aprovada|Reprovada)/.test(x.acao)&&x.por===nomeMe)dec.push({r,x});}));
+  dec.sort((a,b)=>b.x.ts-a.x.ts);
+  const d30=dec.filter(d=>Date.now()-d.x.ts<30*864e5);
+  const etapa=(on,txt,cor)=>`<span class="wfst ${on?'on':''}" ${cor?`style="--c:${cor}"`:''}>${txt}</span>`;
+  const card=r=>{const e=r.prioridade==='emergencial',t=quandoEnviada(r),venc=r.dataNec&&new Date(r.dataNec+'T23:59')<new Date();
+    return `<div class="card wfc ${e?'emg':''}">
+      <div class="row" style="align-items:flex-start"><div class="sp"><h2 style="margin:0">${e?'🚨 ':''}${esc(r.numero)} ${tagPrio(r.prioridade)}</h2>
+        <div class="small muted" style="margin-top:4px">Enviada em ${hora(t)} · aguardando há <b style="color:${e?'var(--bad)':'var(--ink)'}">${haQuanto(t)}</b></div></div>
+        <div class="row"><button class="btn okb" data-act="reqAprovar" data-id="${r.id}">✔ Aprovar</button><button class="btn dan" data-act="reqReprovar" data-id="${r.id}">✖ Reprovar</button><button class="btn sec" data-act="abrirReq" data-id="${r.id}">Detalhes</button></div></div>
+      <div class="wfsteps">${etapa(1,'Criada')}${etapa(1,'Enviada')}${etapa(1,e?'Aguardando gestor':'Aguardando aprovação',e?'#c62828':'#e0a030')}${etapa(0,'Setor de compras')}${etapa(0,'Leilão / atendida')}</div>
+      <div class="wfgrid"><div><span>Solicitante</span><b>${esc(r.solicitante||'—')}</b></div><div><span>Setor</span><b>${esc(r.setor||'—')}</b></div>
+        <div><span>Obra / local</span><b>${esc(r.obra||'—')}</b></div><div><span>Necessário até</span><b ${venc?'style="color:var(--bad)"':''}>${r.dataNec?dataBR(r.dataNec)+(venc?' (vencida)':''):'—'}</b></div>
+        <div><span>Valor estimado</span><b>${estimReq(r)?fmt(estimReq(r)):'sem histórico'}</b></div></div>
+      ${r.justificativa?`<div class="note" style="margin:10px 0 0"><b>Justificativa:</b> ${esc(r.justificativa)}</div>`:''}
+      <div class="tw" style="margin-top:10px"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Estimado</th></tr></thead><tbody>
+      ${r.itens.map(x=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${x.tam?' <span class="tag t-aberto" style="text-transform:none">tam. '+esc(x.tam)+'</span>':''}${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}${x.obs?' · '+esc(x.obs):''}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade||'')}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td></tr>`;}).join('')}
+      </tbody></table></div>
+      ${(r.log||[]).some(x=>/Notificação|e-mail/i.test(x.acao))?`<div class="small muted" style="margin-top:8px">✉️ ${esc((r.log.filter(x=>/Notificação|e-mail/i.test(x.acao)).pop()||{}).acao)}</div>`:''}</div>`;};
+  return `<div class="kpi" style="margin-bottom:16px"><div>Aguardando você<b>${L.length}</b></div><div>Emergenciais<b style="color:${em.length?'var(--bad)':'inherit'}">${em.length}</b></div>
+      <div>Mais antiga<b>${velha?haQuanto(velha):'—'}</b></div><div>Decididas por você (30 dias)<b>${d30.length}</b></div></div>
+    ${ehGestor(me)&&me.perfil==='admin'&&!notifCfg().url?'<div class="note warn" style="margin-bottom:16px">✉️ O e-mail automático ao gestor ainda não está configurado. Configure em <b>Leilão Reverso › Configurações › Notificações por e-mail</b>.</div>':''}
+    ${L.length?L.map(card).join(''):'<div class="card"><div class="empty">✔ Nenhuma requisição aguardando sua aprovação.</div></div>'}
+    <div class="card"><h2>Decididas recentemente por você</h2>${dec.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Requisição</th><th>Prioridade</th><th>Solicitante</th><th>Decisão</th><th>Comentário</th><th></th></tr></thead><tbody>
+      ${dec.slice(0,12).map(({r,x})=>`<tr><td class="small">${hora(x.ts)}</td><td><b>${esc(r.numero)}</b></td><td>${tagPrio(r.prioridade)}</td><td>${esc(r.solicitante||'')}</td><td><span class="tag ${/^Aprov/.test(x.acao)?'t-ativo':'t-encerrado'}">${/^Aprov/.test(x.acao)?'Aprovada':'Reprovada'}</span></td><td class="small">${esc(x.obs||'—')}</td><td class="num"><button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhuma decisão registrada ainda.</div>'}</div>`;
 }
 function vConfig(){
   const c=sstCfg();
@@ -2147,7 +2183,7 @@ document.addEventListener('click',e=>{
     case 'abrirReq':ui={...ui,tab:ui.mod==='leilao'?'pendentes':'requisicoes',view:'det',id:el.dataset.id};window.scrollTo(0,0);break;
     case 'voltarReq':ui={...ui,tab:ui.mod==='leilao'?'pendentes':'requisicoes',view:null,id:null,reqDraft:null};break;
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
-    case 'reqAprov':ui={...ui,tab:'requisicoes',view:null,id:null,reqFiltro:'enviada'};window.scrollTo(0,0);break;
+    case 'reqAprov':ui={...ui,tab:'workflow',view:null,id:null,reqFiltro:null};window.scrollTo(0,0);break;
     case 'minhaSenha':ui.minhaSenha=true;break;
     case 'notifTeste':{const para=destinatariosGestor();if(!notifCfg().url)return toast('Salve primeiro a URL do serviço de envio.',true);if(!para.length)return toast('Nenhum gestor com e-mail cadastrado.',true);
       enviarEmail(para,'Partner Compras: teste de notificação',`<p>Teste de envio automático do <b>Partner Compras</b> (${esc(db.config.empresa)}).</p><p>Você receberá um aviso como este sempre que houver uma requisição <b>emergencial</b> aguardando aprovação.</p>`)
