@@ -27,7 +27,14 @@ header button:hover{background:rgba(255,255,255,.08)}
 .ln{display:inline-block;width:30px;border-top:2px solid #3d4a63}.ln.d{border-top-style:dashed}
 .scroller{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px}
 #flow{position:relative;transform-origin:0 0}
-#laneBar{position:sticky;top:var(--hh,0px);z-index:15;overflow:hidden;border-radius:12px 12px 0 0;border:1px solid var(--line);border-bottom:0;background:#fff;box-shadow:0 2px 6px rgba(20,33,61,.12)}
+#fixos{position:sticky;top:var(--hh,0px);z-index:15;background:var(--bg);padding-top:6px}
+body.embed #fixos{background:#fff}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;font-size:13px}
+.filtros span{color:var(--mut);font-weight:600;margin-right:2px}
+.filtros button{font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:20px;border:2px solid var(--c,#3d4a63);background:#fff;color:var(--c,#3d4a63);cursor:pointer}
+.filtros button.on{background:var(--c,#3d4a63);color:#fff}
+.filtros .info{font-weight:400;color:var(--mut);font-size:12.5px;flex-basis:100%}
+#laneBar{overflow:hidden;border-radius:12px 12px 0 0;border:1px solid var(--line);border-bottom:0;background:#fff;box-shadow:0 2px 6px rgba(20,33,61,.12)}
 #laneIn{position:relative;transform-origin:0 0}
 #laneIn h3{position:absolute;top:0;height:54px;margin:0;padding:12px 8px;text-align:center;font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:#fff;box-sizing:border-box;border-right:1px solid rgba(255,255,255,.25)}
 #laneIn small{display:block;text-transform:none;letter-spacing:0;font-weight:400;opacity:.85;font-size:11.5px;margin-top:2px}
@@ -54,7 +61,14 @@ svg#wires{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:visib
 svg#wires path{fill:none;stroke:#3d4a63;stroke-width:1.8}
 svg#wires path.d{stroke-dasharray:6 5;stroke:#7c879b}
 svg#wires text{font-size:11.5px;font-weight:700;fill:#1d2433;paint-order:stroke;stroke:#fff;stroke-width:4px}
-svg#wires text.sim{fill:#1a7f4b}svg#wires text.nao{fill:#b3261e}
+svg#wires text.sim{fill:#1a7f4b}
+.node,svg#wires path,svg#wires text{transition:opacity .25s,stroke .25s,box-shadow .25s}
+#flow.hl .node:not(.on){opacity:.16}
+#flow.hl svg#wires path:not(.on),#flow.hl svg#wires text:not(.on){opacity:.12}
+#flow.hl svg#wires path.on{stroke:var(--hc);stroke-width:3.2}
+#flow.hl .node.on:not(.dec):not(.note){box-shadow:0 0 0 4px var(--hc2),0 4px 12px rgba(0,0,0,.12)}
+#flow.hl .node.dec.on::before{background:var(--hc)}
+.card.hlc{outline:3px solid var(--hc);outline-offset:2px}svg#wires text.nao{fill:#b3261e}
 .det{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px}
 .card h2{margin:0 0 8px;font-size:15.5px}
@@ -91,22 +105,29 @@ body.embed.fs{background:var(--bg)}body.embed.fs header{display:flex}body.embed.
     <span class="lg"><span class="ln d"></span>Retorno / ajuste</span>
     <span class="lg"><b>①②③</b> ordem das etapas (detalhes abaixo)</span>
   </div>
-  <div id="laneBar"><div id="laneIn"></div></div>
+  <div id="fixos">
+    <div class="filtros" role="group" aria-label="Destacar fluxo"><span>Destacar fluxo:</span>
+      <button type="button" data-f="todos" class="on" style="--c:#3d4a63">Todos</button>
+      <button type="button" data-f="emerg" style="--c:#c62828">🚨 Compra emergencial</button>
+      <button type="button" data-f="leilao" style="--c:#0f5c8c">🔨 Leilão</button>
+      <button type="button" data-f="contrato" style="--c:#1a7f4b">📄 Contrato</button>
+      <div class="info" id="fInfo"></div></div>
+    <div id="laneBar"><div id="laneIn"></div></div></div>
   <div class="scroller" id="scroller"><div id="flow"><svg id="wires"></svg></div></div>
 
   <div class="det">
-    <div class="card"><h2>1. Requisição</h2><ol>
+    <div class="card" data-card="req"><h2>1. Requisição</h2><ol>
       <li><b>Solicitante</b> abre <i>Nova requisição</i>: escolhe as categorias, pesquisa os materiais (tamanho da botina na lista), informa obra/setor, data e prioridade.</li>
       <li>O <b>calendário de compras</b> (definido por Administrador e Master) libera categorias por semana do mês. Fora da semana, a categoria só entra como <b>Emergencial</b>.</li>
       <li>Requisição normal vai ao <b>aprovador</b>; emergencial vai ao <b>gestor</b>, que recebe <b>e-mail automático</b> e vê no <b>Workflow</b>.</li>
       <li>Reprovada: o solicitante reabre para ajustar ou exclui. Aprovada só pode ser excluída se o gestor <b>desaprovar</b>.</li></ol></div>
-    <div class="card"><h2>2. Compra por contrato (pedido direto)</h2><ol>
+    <div class="card" data-card="contrato"><h2>2. Compra por contrato (pedido direto)</h2><ol>
       <li>Em <b>Compras pendentes</b>, se existe fornecedor com <b>contrato vigente</b> para as categorias, o comprador emite o <b>pedido direto</b> — sem leilão e sem 3 cotações (também pelo menu <i>Compra direta</i>).</li>
       <li>O pedido vai por <b>e-mail automático</b> ao fornecedor, com o link do <b>portal</b>.</li>
       <li>O fornecedor <b>confirma</b> ou <b>ajusta valores/prazo</b> em relação à última compra.</li>
       <li>Com ajuste, o comprador <b>aprova</b>, <b>devolve</b> com comentário ou <b>cancela</b> (a requisição volta a Compras pendentes).</li>
       <li>Aprovado/confirmado: preços vão para o histórico, requisição fica <b>atendida</b> e os dois lados geram o <b>PDF do pedido</b>.</li></ol></div>
-    <div class="card"><h2>3. Leilão reverso</h2><ol>
+    <div class="card" data-card="leilao"><h2>3. Leilão reverso</h2><ol>
       <li>Sem contrato, o comprador cria o <b>leilão</b>: grupos e itens, preço teto (último preço do histórico), prazo de entrega, pagamento e frete; formato <b>aberto</b> ou <b>fechado com rodadas</b>.</li>
       <li>Publica e envia os <b>convites</b> (Gmail, Outlook ou WhatsApp) com link exclusivo de cada fornecedor.</li>
       <li>Fornecedores dão lances no portal: no aberto veem o menor lance e cobrem; no fechado a proposta fica lacrada até o fim da rodada.</li>
@@ -169,7 +190,7 @@ Object.entries(N).forEach(([id,[c,r,tipo,t,s,num]])=>{
   const d=document.createElement('div'),dec=tipo==='dec',w=dec?DW:NW,h=dec?DH:(tipo==='note'?NH+6:NH);
   d.className='node '+(tipo==='sol'?'L-sol':tipo==='apr'?'L-apr':tipo==='comp'?'L-comp':tipo==='forn'?'L-forn':tipo);
   d.style.left=cx(c)-w/2+'px';d.style.top=cy(r)-h/2+'px';d.style.width=w+'px';d.style.minHeight=h+'px';if(dec)d.style.height=h+'px';
-  d.innerHTML=(num?`<span class="n">${num}</span>`:'')+(dec?`<div class="dw"><b>${t}</b></div>`:`<b>${t}</b>${s?`<span class="s">${s}</span>`:''}`);
+  d.dataset.id=id;d.innerHTML=(num?`<span class="n">${num}</span>`:'')+(dec?`<div class="dw"><b>${t}</b></div>`:`<b>${t}</b>${s?`<span class="s">${s}</span>`:''}`);
   flow.appendChild(d);box[id]={c,r,el:d};
 });
 function R(id){const b=box[id],el=b.el;const x=parseFloat(el.style.left),y=parseFloat(el.style.top);return {l:x,t:y,r:x+el.offsetWidth,b:y+el.offsetHeight,x:x+el.offsetWidth/2,y:y+el.offsetHeight/2};}
@@ -184,8 +205,8 @@ function draw(){
     else if(m==='hv'){p=[[rt?A.r:A.l,A.y],[B.x,A.y],[B.x,dn?B.t:B.b]];lx=(rt?A.r:A.l)+(rt?8:-40);ly=A.y-7;}
     else if(m==='back'){const xm=14;p=[[A.l,A.y+14],[xm,A.y+14],[xm,B.y],[B.l,B.y]];lx=xm+5;ly=(A.y+B.y)/2;}
     const d='M'+p.map(q=>q.join(',')).join(' L');
-    svg.insertAdjacentHTML('beforeend',`<path d="${d}" class="${dash?'d':''}" marker-end="url(#${dash?'ard':'ar'})"/>`);
-    if(lab)svg.insertAdjacentHTML('beforeend',`<text x="${lx}" y="${ly}" class="${cls||''}">${lab}</text>`);
+    svg.insertAdjacentHTML('beforeend',`<path d="${d}" data-a="${a}" data-b="${b}" class="${dash?'d':''}" marker-end="url(#${dash?'ard':'ar'})"/>`);
+    if(lab)svg.insertAdjacentHTML('beforeend',`<text x="${lx}" y="${ly}" data-a="${a}" data-b="${b}" class="${cls||''}">${lab}</text>`);
   });
 }
 draw();
@@ -204,6 +225,26 @@ if(!document.documentElement.requestFullscreen&&window.parent===window)fs.style.
 window.__setFS=on=>{document.body.classList.toggle('fs',on);fs.textContent=on?'✕ Sair da tela cheia':'⛶ Tela cheia';setTimeout(aplicar2,80);};
 fs.onclick=()=>{if(window.parent!==window&&parent.__fluxoFS)return parent.__fluxoFS();if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>alert('O navegador não permitiu a tela cheia. Use a tecla F11.'));};
 document.addEventListener('fullscreenchange',()=>{fs.textContent=document.fullscreenElement?'✕ Sair da tela cheia':'⛶ Tela cheia';setTimeout(aplicar2,80);});
+// destaque de fluxo
+const FLUXOS={
+  emerg:{c:'#c62828',c2:'rgba(198,40,40,.28)',n:'A B C E S1 G I H J L S2 N O P Q T U R V W X Y Z AA AB END',cards:['req'],
+    info:'🚨 Compra emergencial: categoria fora do calendário (ou urgência) → prioridade Emergencial → e-mail automático ao gestor → gestor aprova no Workflow → Compras pendentes, seguindo por contrato ou leilão.'},
+  leilao:{c:'#0f5c8c',c2:'rgba(15,92,140,.28)',n:'A B C D F I J V W X Y Z AA AB END',cards:['req','leilao'],
+    info:'🔨 Leilão reverso: requisição aprovada sem fornecedor com contrato → criar e publicar o leilão → convites → lances no portal → encerramento automático → assinaturas e ata → preços no histórico.'},
+  contrato:{c:'#1a7f4b',c2:'rgba(26,127,75,.28)',n:'A B C D F I J L S2 N O P Q T U R END',cards:['req','contrato'],
+    info:'📄 Contrato: fornecedor com contrato vigente → pedido direto (sem leilão e sem 3 cotações) → e-mail com link do portal → fornecedor confirma ou ajusta valores → comprador aprova → pedido aprovado.'}};
+// na emergencial destaca até Compras pendentes e a decisão de contrato; os ramos seguintes ficam em segundo plano
+FLUXOS.emerg.n='A B C E S1 G I H J';
+function destacar(f){
+  document.querySelectorAll('.filtros button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
+  const F=FLUXOS[f],ids=new Set(F?F.n.split(' '):[]);
+  flow.classList.toggle('hl',!!F);if(F){flow.style.setProperty('--hc',F.c);flow.style.setProperty('--hc2',F.c2);document.documentElement.style.setProperty('--hc',F.c);}
+  flow.querySelectorAll('.node').forEach(n=>n.classList.toggle('on',ids.has(n.dataset.id)));
+  svg.querySelectorAll('[data-a]').forEach(e=>e.classList.toggle('on',ids.has(e.dataset.a)&&ids.has(e.dataset.b)&&!(f!=='emerg'&&e.dataset.b==='H')));
+  document.querySelectorAll('.card[data-card]').forEach(c=>c.classList.toggle('hlc',!!F&&F.cards.includes(c.dataset.card)));
+  document.getElementById('fInfo').textContent=F?F.info:'';
+}
+document.querySelectorAll('.filtros button').forEach(b=>b.onclick=()=>destacar(b.dataset.f==='todos'||b.classList.contains('on')&&b.dataset.f!=='todos'?(b.classList.contains('on')?'todos':b.dataset.f):b.dataset.f));
 aplicar2();document.getElementById('ano').textContent=new Date().getFullYear();
 </script>
 </body>
