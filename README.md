@@ -15,9 +15,27 @@ Sistema web para o setor de compras, com dois módulos:
 - Integração com o módulo SST para importar funcionários (somente leitura), com situação ativo/inativo definida no sistema de compras
 - Tema claro e escuro, e modo tela cheia
 
+## Instalar como app (Windows, Linux, Android, iPhone e iPad)
+
+Endereço: **https://eguilherme88-wq.github.io/sistema-compras/**
+
+- **Windows e Linux**: abra no Chrome ou no Edge e clique em **Instalar app** (no próprio sistema ou no ícone ⊕ da barra de endereço). O app aparece no Menu Iniciar ou no menu de aplicativos.
+- **Android (celular e tablet)**: abra no Chrome e toque em **Instalar app**.
+- **iPhone e iPad**: abra no Safari, toque em **Compartilhar** e depois em **Adicionar à Tela de Início**.
+
+O app funciona sem internet depois de aberto uma vez, e as atualizações chegam sozinhas.
+
+### Convivência com outros apps
+
+O Partner Compras é instalado separado do **SST Modular** e de outros apps do mesmo domínio:
+
+- escopo e identidade próprios (`/sistema-compras/`), com nome e ícones exclusivos;
+- service worker `sw.js` limitado ao próprio escopo, com caches de prefixo `partner-compras-`, apagando só os próprios caches;
+- dados no navegador com chaves de prefixo `leilaoReverso_`, sem apagar nem ler as chaves de outros apps.
+
 ## Como usar
 
-Abra o `index.html` no navegador ou acesse a versão publicada no GitHub Pages. No primeiro acesso, o sistema pede para criar o usuário Administrador.
+Abra o `index.html` no navegador, acesse a versão publicada no GitHub Pages ou instale o app. No primeiro acesso, o sistema pede para criar o usuário Administrador.
 
 Os dados ficam salvos no navegador (localStorage). Para que vários computadores compartilhem os mesmos dados e os e-mails saiam automaticamente, o sistema precisa de um servidor com banco de dados.
 

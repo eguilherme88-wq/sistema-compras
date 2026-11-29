@@ -2,8 +2,16 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leilão Reverso · Compras de Materiais</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partner Compras · Requisição e Leilão Reverso</title>
+<meta name="application-name" content="Partner Compras">
+<meta name="theme-color" content="#14213d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Partner Compras">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="author" content="Partner Sistemas Modulares">
 <meta name="copyright" content="© Partner Sistemas Modulares. Todos os direitos reservados.">
 <style>
@@ -119,13 +127,39 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .menuBtn{display:none;border:1px solid var(--line);border-radius:7px;width:38px;height:38px;font-size:18px;cursor:pointer;flex:none;background:var(--card);color:var(--ink)}
 .scrim{display:none}
 .content main{margin:20px auto}
+.modal{position:fixed;inset:0;z-index:80;background:rgba(10,15,25,.55);display:grid;place-items:center;padding:16px}
+.modal .box{background:var(--card);color:var(--ink);border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.modal h2{margin:0 0 4px}
+.plat{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px}
+.plat.atual{border-color:var(--pri);box-shadow:0 0 0 1px var(--pri) inset;background:var(--soft)}
+.plat b{display:block;margin-bottom:4px}
+.plat ol{margin:4px 0 0;padding-left:20px;font-size:13.5px}
+.upd{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:70;background:var(--nav);color:#fff;border-radius:10px;padding:10px 12px 10px 16px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.3);font-size:14px;max-width:calc(100vw - 24px)}
+.tb.inst{width:auto;padding:0 12px;gap:6px;display:inline-flex;align-items:center;font:inherit;font-size:13px;font-weight:600}
+.topbar{padding-top:max(12px,env(safe-area-inset-top))}
+.side{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.home-top{padding-top:max(28px,calc(env(safe-area-inset-top) + 12px))}
+.copy{padding-bottom:max(26px,calc(env(safe-area-inset-bottom) + 12px))}
 @media(max-width:860px){
   .side{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s;box-shadow:4px 0 20px rgba(0,0,0,.25)}
   .layout.open .side{transform:none}
   .layout.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:15}
   .menuBtn{display:inline-grid;place-items:center}
-  .topbar{padding:10px 14px}
+  .topbar{padding:max(10px,env(safe-area-inset-top)) 12px 10px;gap:8px}
+  .topbar .crumb{display:none}
+  .topbar h1{font-size:16px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .tools{gap:4px}.tb{width:34px;height:34px}.tb.inst span{display:none}.tb.inst{width:34px;padding:0;justify-content:center}
+  .ubox{padding-left:8px;margin-left:2px;gap:6px}.ubox .av{width:32px;height:32px}.ubox .btn{padding:6px 9px}
+  main{padding:0 10px}
+  .card{padding:14px}
+  .home-top{padding-left:18px;padding-right:18px}
+  .home-top h1{font-size:21px}
+  .mods{grid-template-columns:1fr}
+  .kpi{grid-template-columns:repeat(2,1fr)}
+  .hb-row{grid-template-columns:1fr auto;grid-template-areas:"n v" "t t"}
+  .hb-name{grid-area:n}.hb-val{grid-area:v;min-width:0}.hb-track{grid-area:t}
 }
+@media(max-width:420px){.tools [data-act=tela]{display:none}.ubox{padding-left:6px}.ubox .av{display:none}.topbar h1{font-size:15px}}
 #print .sigs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
 #print .sig{border:1.5px solid #1a7f4b;border-radius:6px;padding:8px 10px;font-size:8.8pt;page-break-inside:avoid;background:#f4fbf6}
 #print .sigh{color:#1a7f4b;font-weight:700;font-size:8pt;letter-spacing:.06em;margin-bottom:3px}
@@ -700,6 +734,8 @@ function render(){
   if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();
     if(ui.mod&&usuarioAtual()){document.querySelectorAll('main [data-act]').forEach(el=>{const p=PERM_ACT[el.dataset.act];if(p&&!can(p))el.style.display='none';});
       document.querySelectorAll('main form[data-form]').forEach(f=>{const p=FORM_PERM[f.dataset.form];if(p&&!can(p)){f.style.display='none';const c=f.closest('.card');if(c&&!c.querySelector('table'))c.style.display='none';}});}}
+  if(ui.instalar)app.insertAdjacentHTML('beforeend',modalInstalar());
+  if(PWA.novaVersao)app.insertAdjacentHTML('beforeend','<div class="upd" role="status">Nova versão do app disponível. <button class="btn sm okb" data-act="atualizarApp">Atualizar</button></div>');
   document.querySelectorAll('[data-k]').forEach(el=>{if(keep[el.dataset.k]!=null)el.value=keep[el.dataset.k];if(el.dataset.k===act)el.focus();});
 }
 
@@ -728,9 +764,54 @@ const IC_SOL='<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"
 const IC_LUA='<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
 const IC_FS='<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>';
 const IC_FSX='<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>';
+/* ===================== App instalável (PWA) ===================== */
+// Separado dos outros apps do mesmo domínio (ex.: SST Modular em /sistema-sst/): escopo, id, nome, ícones e cache próprios.
+const PWA={prompt:null,novaVersao:null,web:/^https?:$/.test(location.protocol),
+  instalado:(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true};
+const URL_APP='https://eguilherme88-wq.github.io/sistema-compras/';
+if(PWA.web){
+  const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(reg=>{
+      const avisar=w=>{PWA.novaVersao=w;render();};
+      if(reg.waiting&&navigator.serviceWorker.controller)avisar(reg.waiting);
+      reg.addEventListener('updatefound',()=>{const w=reg.installing;if(w)w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)avisar(w);});});
+    }).catch(()=>{});
+    let recarregou=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!recarregou&&PWA.novaVersao){recarregou=true;location.reload();}});
+  }
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();PWA.prompt=e;render();});
+window.addEventListener('appinstalled',()=>{PWA.prompt=null;PWA.instalado=true;ui.instalar=false;toast('App instalado! Procure “Partner Compras” nos seus aplicativos.');render();});
+function plataforma(){const u=navigator.userAgent||'';
+  if(/iPhone|iPod/.test(u))return 'iphone';if(/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return 'ipad';
+  if(/Android/.test(u))return /Mobile/.test(u)?'android':'tablet';if(/Windows/.test(u))return 'windows';if(/CrOS/.test(u))return 'linux';if(/Linux|X11/.test(u))return 'linux';if(/Mac/.test(u))return 'mac';return 'outro';}
+async function instalarApp(){
+  if(PWA.prompt){const ev=PWA.prompt;PWA.prompt=null;ev.prompt();try{const r=await ev.userChoice;if(r.outcome!=='accepted')toast('Instalação cancelada.');}catch(e){}render();return;}
+  ui.instalar=true;render();
+}
+function modalInstalar(){
+  const pf=plataforma();
+  const P=[
+    ['windows','💻 Computador com Windows','<li>Abra o endereço do app no <b>Google Chrome</b> ou no <b>Microsoft Edge</b>.</li><li>Clique no ícone <b>Instalar</b> (⊕) no fim da barra de endereço.<br><span class="muted">Ou: menu ⋮ › “Transmitir, salvar e compartilhar” › “Instalar página como app” (Chrome) · menu … › “Aplicativos” › “Instalar este site como aplicativo” (Edge).</span></li><li>Confirme em <b>Instalar</b>. O app ganha atalho no Menu Iniciar e na área de trabalho.</li>'],
+    ['linux','🐧 Computador com Linux','<li>Abra o endereço do app no <b>Google Chrome</b>, <b>Chromium</b> ou <b>Microsoft Edge</b> (o Firefox não instala apps).</li><li>Clique no ícone <b>Instalar</b> (⊕) na barra de endereço, ou menu ⋮ › “Instalar página como app”.</li><li>O app aparece no menu de aplicativos do sistema.</li>'],
+    ['android','📱 Celular Android','<li>Abra o endereço do app no <b>Chrome</b>.</li><li>Toque em <b>Instalar app</b> (aviso na parte de baixo) ou no menu ⋮ › <b>Instalar app</b> / “Adicionar à tela inicial”.</li><li>Confirme. O ícone “Partner Compras” fica na tela inicial.</li>'],
+    ['tablet','📲 Tablet Android','<li>Abra o endereço do app no <b>Chrome</b>.</li><li>Menu ⋮ › <b>Instalar app</b>.</li><li>Confirme. O app abre em tela própria, sem a barra do navegador.</li>'],
+    ['iphone','📱 iPhone','<li>Abra o endereço do app no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> (quadrado com seta para cima).</li><li>Escolha <b>Adicionar à Tela de Início</b> › <b>Adicionar</b>.</li>'],
+    ['ipad','📲 iPad','<li>Abra o endereço do app no <b>Safari</b>.</li><li>Toque em <b>Compartilhar</b> no topo da tela.</li><li>Escolha <b>Adicionar à Tela de Início</b> › <b>Adicionar</b>.</li>']
+  ].sort((a,b)=>(b[0]===pf)-(a[0]===pf));
+  return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mTit">
+    <div class="row"><h2 id="mTit" class="sp">Instalar o Partner Compras</h2><button class="btn sm sec" data-act="fecharModal">Fechar</button></div>
+    ${PWA.instalado?'<div class="sigbox">✔ Você já está usando o app instalado.</div>':''}
+    ${!PWA.web?`<div class="note warn" style="margin-top:10px">Este é o arquivo baixado no computador, que não pode ser instalado como app. Abra o endereço oficial para instalar:<br><a href="${URL_APP}" target="_blank" rel="noopener"><b>${URL_APP}</b></a><br><span class="small">Seus dados deste arquivo não vão junto automaticamente: use Configurações › Exportar dados aqui e Importar dados no app.</span></div>`
+      :`<p class="small muted" style="margin:6px 0 0">Endereço do app: <b>${URL_APP}</b></p>`}
+    ${P.map(([k,t,html])=>`<div class="plat ${k===pf?'atual':''}"><b>${t}${k===pf?' <span class="tag t-ativo">este aparelho</span>':''}</b><ol>${html}</ol></div>`).join('')}
+    <p class="small muted" style="margin-bottom:0">O Partner Compras é um app separado do <b>SST Modular</b> e de outros apps: tem ícone, nome, janela e dados próprios, e os dois podem ficar instalados ao mesmo tempo sem interferir um no outro. Atualizações chegam sozinhas quando o app é aberto com internet.</p>
+  </div></div>`;
+}
 function ferramentas(){
   const fs=!!document.fullscreenElement,fsOk=document.fullscreenEnabled!==false&&!!document.documentElement.requestFullscreen;
-  return `<div class="tools"><button class="tb" data-act="tema" title="${tema==='dark'?'Tema claro':'Tema escuro'}" aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 24 24">${tema==='dark'?IC_SOL:IC_LUA}</svg></button>
+  const inst=!PWA.instalado&&!location.hash.startsWith('#portal')?`<button class="tb inst" data-act="instalar" title="Instalar o app neste aparelho" aria-label="Instalar app"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Instalar app</span></button>`:'';
+  return `<div class="tools">${inst}<button class="tb" data-act="tema" title="${tema==='dark'?'Tema claro':'Tema escuro'}" aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 24 24">${tema==='dark'?IC_SOL:IC_LUA}</svg></button>
   ${fsOk?`<button class="tb" data-act="tela" title="${fs?'Sair da tela cheia':'Tela cheia'}" aria-label="Tela cheia"><svg viewBox="0 0 24 24">${fs?IC_FSX:IC_FS}</svg></button>`:''}</div>`;
 }
 function renderSetup(){
@@ -789,7 +870,7 @@ function renderHome(){
   if(!db.usuarios.length)return renderSetup();
   const ativos=db.leiloes.filter(l=>l.status==='ativo').length,pend=db.requisicoes.filter(r=>r.status==='enviada').length,aprov=db.requisicoes.filter(r=>r.status==='aprovada').length;
   const abertas=db.requisicoes.filter(r=>['rascunho','enviada','aprovada','emLeilao'].includes(r.status)).length;
-  app.innerHTML=`<div class="home"><div class="home-top"><div class="row"><div class="sp"><div class="brand" style="padding:0;border:0"><div class="logo"><i>${svg('leiloes')}</i><span>Sistema de Compras<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${esc(db.config.empresa)}</span></span></div></div></div>${ferramentas()}</div>
+  app.innerHTML=`<div class="home"><div class="home-top"><div class="row"><div class="sp"><div class="brand" style="padding:0;border:0"><div class="logo"><i>${svg('leiloes')}</i><span>Partner Compras<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${esc(db.config.empresa)}</span></span></div></div></div>${ferramentas()}</div>
     <h1>Qual módulo você quer acessar?</h1><p>Cada módulo pede usuário e senha. Você pode trocar de módulo pelo botão “Início” no menu.</p></div>
     <div class="mods">
       <button class="mod" data-act="modulo" data-v="req"><div class="ic">${svg('requisicoes')}</div>
@@ -802,7 +883,7 @@ function renderHome(){
         <div class="go">Acessar módulo →</div></button>
     </div>
     <div class="home-foot"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${storageOK?'#2fbf71':'#e0a030'}"></span>${storageOK?'Dados salvos neste navegador':'Dados só nesta aba — exporte uma cópia em Configurações'}
-      <span class="sp"></span><button class="btn sm sec" data-act="modulo" data-v="leilao" data-tab="config">Configurações</button></div><div class="copy" style="margin-top:auto">${COPY()}</div></div>`;
+      <span class="sp"></span>${PWA.instalado?'<span class="small">✔ App instalado</span>':'<button class="btn sm" data-act="instalar">⬇ Instalar app (PC, celular ou tablet)</button>'}<button class="btn sm sec" data-act="modulo" data-v="leilao" data-tab="config">Configurações</button></div><div class="copy" style="margin-top:auto">${COPY()}</div></div>`;
 }
 function renderAdmin(){
   if(!ui.mod||!db.usuarios.length)return renderHome();
@@ -1346,6 +1427,9 @@ document.addEventListener('click',e=>{
     case 'tab':window.scrollTo(0,0);ui={mod:ui.mod||'leilao',reqFiltro:el.dataset.v==='requisicoes'?null:ui.reqFiltro,tab:el.dataset.v,view:null,id:null,editForn:null,editMat:null,editGrupo:null,filtroGrupo:''};break;
     case 'novo':ui.view='novo';break;
     case 'novoMenu':ui={...ui,tab:'leiloes',view:'novo',id:null,prefill:null};break;
+    case 'instalar':return instalarApp();
+    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;break;
+    case 'atualizarApp':if(PWA.novaVersao)PWA.novaVersao.postMessage('partner-compras:atualizar');return;
     case 'tema':tema=tema==='dark'?'light':'dark';try{localStorage.setItem(TKEY,tema);}catch(e){}aplicarTema();render();return;
     case 'tela':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('O navegador não permitiu a tela cheia. Use F11.',true));return;
     case 'menu':document.querySelector('.layout')?.classList.toggle('open');return;
@@ -1439,6 +1523,7 @@ document.addEventListener('click',e=>{
 });
 
 document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k==='funcQ'){ui.funcQ=e.target.value;render();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.instalar){ui.instalar=false;render();return;}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('.bidbox input')){e.preventDefault();e.target.parentElement.querySelector('button').click();}
 });
@@ -1555,6 +1640,7 @@ document.addEventListener('mousemove',e=>{if(ctip.style.opacity!=='1')return;con
   ctip.style.left=Math.max(8,Math.min(e.clientX+14,innerWidth-w-8))+'px';ctip.style.top=(e.clientY+16+hh>innerHeight?e.clientY-hh-12:e.clientY+16)+'px';});
 window.addEventListener('storage',e=>{if(e.key===TKEY&&e.newValue){tema=e.newValue;aplicarTema();render();}});
 setInterval(()=>{processTimers();document.querySelectorAll('[data-fim]').forEach(el=>el.textContent=countdown(+el.dataset.fim));},1000);
+(()=>{const q=new URLSearchParams(location.search).get('modulo');if(q==='req'||q==='leilao'){ui.mod=q;ui.tab=q==='req'?'requisicoes':'leiloes';}})();
 render();
 </script>
 </body>
