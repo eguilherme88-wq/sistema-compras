@@ -556,15 +556,17 @@ async function criarConta(mat,senha){
 }
 async function salvarUsuarioNuvem(form,fd){
   const F=nv.F,id=form.dataset.id,g=k=>(fd.get(k)||'').toString().trim();
-  const f=funcPorId(g('funcId'));if(!f)return toast('Escolha o funcionário (lista do SST).',true);
-  const mat=normMat(f.matricula);if(!mat)return toast('Este funcionário está sem matrícula no SST.',true);
-  if(!f.ativo)return toast('Funcionário inativo: ative-o em Funcionários antes de criar o acesso.',true);
+  const mat=normMat(g('matricula')),nome=g('nome');
+  if(!mat||!nome)return toast('Informe matrícula e nome (ou escolha o funcionário na lista do SST).',true);
+  const f=funcPorId(g('funcId'))||(db.funcionarios||[]).find(x=>!x.removidoSst&&normMat(x.matricula)===mat)||null;
+  if(f&&normMat(f.matricula)&&normMat(f.matricula)!==mat)return toast('A matrícula não confere com a do funcionário escolhido.',true);
+  if(f&&!f.ativo)return toast('Funcionário inativo: ative-o em Funcionários antes de criar o acesso.',true);
   const ed=id&&db.usuarios.find(x=>x.id===id);
   if(db.usuarios.some(x=>x.matricula===mat&&x.ativo!==false&&(!ed||x.id!==ed.id)))return toast('Já existe um usuário com esta matrícula.',true);
   const perfil=g('perfil')||'usuario',sen=fd.get('senha')||'';
   if(ed&&ed.perfil==='admin'&&perfil!=='admin'&&db.usuarios.filter(x=>x.perfil==='admin'&&x.ativo!==false).length<2)return toast('É preciso manter ao menos um Administrador ativo.',true);
   if((!ed&&sen.length<6)||(sen&&sen.length<6))return toast('A senha precisa ter ao menos 6 caracteres.',true);
-  const dados={nome:f.nome,matricula:mat,email:g('email')||f.email||'',perfil,modulos:{req:!!fd.get('m_req'),leilao:!!fd.get('m_leilao')},gestor:!!fd.get('gestor'),funcId:f.id};
+  const dados={nome,matricula:mat,email:g('email')||(f&&f.email)||'',perfil,modulos:{req:!!fd.get('m_req'),leilao:!!fd.get('m_leilao')},gestor:!!fd.get('gestor'),funcId:f?f.id:null};
   const btn=form.querySelector('button.btn:not(.sec)');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
   try{
     if(!ed){const c=await criarConta(mat,sen);
@@ -598,9 +600,9 @@ function renderSetupNuvem(){
   const loc=localSalvo(),temLocal=loc&&((loc.requisicoes||[]).length||(loc.leiloes||[]).length||(loc.materiais||[]).length);
   const emps=nv.sstEmps||[];
   app.innerHTML=`<div class="auth"><div class="box" style="max-width:460px"><div class="ic">${svg('aprov')}</div><h1>Primeiro acesso</h1>
-    <p class="small muted" style="margin:0">Crie o <b>Administrador</b>. Ele entra com a <b>matrícula</b> e cadastra os demais usuários a partir da lista de funcionários do SST.</p>
+    <p class="small muted" style="margin:0">Crie o <b>Administrador</b>. Escolha seu nome na lista do SST ou, se não estiver nela, preencha matrícula e nome. Ele entra com a <b>matrícula</b> e cadastra os demais usuários a partir da lista de funcionários do SST.</p>
     <form data-form="setupNuvem">
-      <div><label>Funcionário (lista do SST)</label><select data-k="st_emp" id="stEmp"><option value="">${nv.sstEmps?(emps.length?'Selecione seu nome…':'Lista do SST indisponível — preencha abaixo'):'Carregando lista do SST…'}</option>
+      <div><label>Funcionário (lista do SST)</label><select data-k="st_emp" id="stEmp"><option value="">${nv.sstEmps?(emps.length?'Não estou na lista — vou preencher abaixo':'Lista do SST indisponível — preencha abaixo'):'Carregando lista do SST…'}</option>
         ${emps.map(e=>`<option value="${esc(e.matricula||'')}" data-nome="${esc(e.nome)}" data-id="${esc(e.id||'')}">${esc(e.nome)}${e.matricula?' · '+esc(e.matricula):''}</option>`).join('')}</select></div>
       <div class="grid" style="grid-template-columns:1fr 1.6fr;gap:10px"><div><label>Matrícula *</label><input name="matricula" data-k="st_mat" required></div><div><label>Nome completo *</label><input name="nome" data-k="st_nome" required></div></div>
       <div><label>Senha * (mínimo 6 caracteres)</label><input name="senha" type="password" required minlength="6" autocomplete="new-password"></div>
@@ -1351,9 +1353,10 @@ function vUsuarios(){
   const me=usuarioAtual();
   const form=(ed||novo)?`<div class="card" id="userForm" style="border-color:var(--pri)"><h2>${novo?'Novo usuário':'Editar usuário · '+esc(ed.nome)}</h2>
     <form data-form="usuario" data-id="${ed?ed.id:''}"><div class="grid">
-      ${NUVEM?'':`<div><label>Nome completo *</label><input name="nome" required value="${esc(ed?ed.nome:'')}"></div>
+      ${NUVEM?`<div><label>Matrícula * (é o login)</label><input name="matricula" required data-k="u_mat" value="${esc(ed?ed.matricula||'':'')}" autocomplete="off"></div>
+      <div><label>Nome completo *</label><input name="nome" required data-k="u_nome" value="${esc(ed?ed.nome:'')}"></div>`:''}${NUVEM?'':`<div><label>Nome completo *</label><input name="nome" required value="${esc(ed?ed.nome:'')}"></div>
       <div><label>Usuário (login) *</label><input name="login" required value="${esc(ed?ed.login:'')}" autocomplete="off"></div>`}
-      <div${NUVEM?' style="grid-column:1/-1"':''}><label>Funcionário (SST)${NUVEM?' * — o login é a matrícula':''}</label><select name="funcId" data-k="u_func" ${NUVEM?'required':''}><option value="">${NUVEM?'Selecione o funcionário…':'— não vinculado —'}</option>${(db.funcionarios||[]).filter(f=>!f.removidoSst&&(!NUVEM||(f.matricula&&(f.ativo||(ed&&ed.funcId===f.id))))).sort((a,b)=>a.nome.localeCompare(b.nome)).map(f=>`<option value="${f.id}" data-nome="${esc(f.nome)}" data-email="${esc(f.email||'')}" ${ed&&ed.funcId===f.id?'selected':''}>${esc(f.nome)}${f.matricula?' · '+esc(f.matricula):''}${f.ativo?'':' (inativo)'}</option>`).join('')}</select></div>
+      <div${NUVEM?' style="grid-column:1/-1"':''}><label>Funcionário (lista do SST)</label><select name="funcId" data-k="u_func"><option value="">${NUVEM?'— não está na lista: preencha matrícula e nome —':'— não vinculado —'}</option>${(db.funcionarios||[]).filter(f=>!f.removidoSst&&(!NUVEM||(f.matricula&&(f.ativo||(ed&&ed.funcId===f.id))))).sort((a,b)=>a.nome.localeCompare(b.nome)).map(f=>`<option value="${f.id}" data-nome="${esc(f.nome)}" data-email="${esc(f.email||'')}" ${ed&&ed.funcId===f.id?'selected':''}>${esc(f.nome)}${f.matricula?' · '+esc(f.matricula):''}${f.ativo?'':' (inativo)'}</option>`).join('')}</select></div>
       <div><label>E-mail</label><input name="email" type="email" value="${esc(ed?ed.email||'':'')}"></div>
       <div><label>Perfil *</label><select name="perfil">${Object.entries(PERFIS).map(([k,[t]])=>`<option value="${k}" ${(ed?ed.perfil:'usuario')===k?'selected':''}>${t}</option>`).join('')}</select></div>
       <div><label>${novo?'Senha * (mín. 6)':'Nova senha (deixe em branco para manter)'}</label><input name="senha" type="password" ${novo?'required':''} minlength="6" autocomplete="new-password"></div>
@@ -2108,7 +2111,8 @@ document.addEventListener('change',e=>{
     render();return;}
   if(e.target.id==='rqMat'){atualizarTamReq();return;}
   if(e.target.classList.contains('mxchk')){if(!can('usuarios'))return;db=load();mtz()[e.target.dataset.pf][e.target.dataset.perm]=e.target.checked;save();toast('Matriz de acesso atualizada.');render();return;}
-  if(e.target.dataset&&e.target.dataset.k==='u_func'){const o=e.target.selectedOptions[0],fm=e.target.form;if(o&&o.value&&fm){if(fm.nome&&!fm.nome.value)fm.nome.value=o.dataset.nome;if(fm.email&&!fm.email.value&&o.dataset.email)fm.email.value=o.dataset.email;}}
+  if(e.target.dataset&&e.target.dataset.k==='u_func'){const o=e.target.selectedOptions[0],fm=e.target.form;if(o&&o.value&&fm&&NUVEM&&fm.matricula){const f=funcPorId(o.value);if(f){fm.matricula.value=f.matricula||'';fm.nome.value=f.nome;if(fm.email&&!fm.email.value&&f.email)fm.email.value=f.email;}}
+    else if(o&&o.value&&fm){if(fm.nome&&!fm.nome.value)fm.nome.value=o.dataset.nome;if(fm.email&&!fm.email.value&&o.dataset.email)fm.email.value=o.dataset.email;}}
   if(e.target.dataset&&e.target.dataset.k==='rq_func'){const o=e.target.selectedOptions[0],st=document.querySelector('[data-k=rq_setor]');if(o&&st&&o.dataset.setor)st.value=o.dataset.setor;}
   if(e.target.classList.contains('funcall'))document.querySelectorAll('.funcsel').forEach(c=>c.checked=e.target.checked);
   if(e.target.classList.contains('reqall'))document.querySelectorAll('.reqsel').forEach(c=>c.checked=e.target.checked);
