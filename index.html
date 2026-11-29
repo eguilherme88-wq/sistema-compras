@@ -1118,12 +1118,12 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={pedidoPV:'leilao.criar',pvAdd:'leilao.criar',pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
-const TAB_PERM={compraDireta:'leilao.criar',funcionarios:'funcionarios',pendentes:'leilao.ver',leiloes:'leilao.ver',emails:'emails.ver',config:'config',usuarios:'usuarios'};
-const FORM_PERM={pedido:'leilao.criar',compraDireta:'leilao.criar',notif:'config',sstcfg:'config',material:'cad.editar',grupo:'cad.editar',fornecedor:'cad.editar',preco:'cad.editar',config:'config',leilao:'leilao.criar',req:'req.criar',usuario:'usuarios'};
+const TAB_PERM={pequenoValor:'leilao.criar',compraDireta:'leilao.criar',funcionarios:'funcionarios',pendentes:'leilao.ver',leiloes:'leilao.ver',emails:'emails.ver',config:'config',usuarios:'usuarios'};
+const FORM_PERM={limitePV:'config',pequenoValor:'leilao.criar',pedido:'leilao.criar',compraDireta:'leilao.criar',notif:'config',sstcfg:'config',material:'cad.editar',grupo:'cad.editar',fornecedor:'cad.editar',preco:'cad.editar',config:'config',leilao:'leilao.criar',req:'req.criar',usuario:'usuarios'};
 // Gestor: aprova as requisições emergenciais (o Administrador também pode)
 const ehGestor=u=>!!u&&(u.perfil==='admin'||!!u.gestor);
 const gestores=()=>db.usuarios.filter(u=>u.ativo!==false&&u.gestor);
@@ -1365,6 +1365,7 @@ const ICON={
   aprov:'<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   fluxo:'<rect x="3" y="3" width="7" height="5" rx="1"/><rect x="14" y="16" width="7" height="5" rx="1"/><path d="M6.5 8v4h11v4"/><polyline points="15 14 17.5 16 20 14"/>',
   compraDireta:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 11 17 15 13"/>',
+  pequenoValor:'<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   pendentes:'<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
   config:'<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>'
 };
@@ -1527,6 +1528,7 @@ function renderAdmin(){
     ${can('leilao.ver')?it('pendentes','Compras pendentes',nAprov||'','tab',ui.tab==='pendentes',nAprov>0):''}
     ${can('leilao.ver')?it('leiloes','Leilões',ativos?ativos+' ativo'+(ativos>1?'s':''):(db.leiloes.length||''),'tab',ui.tab==='leiloes'&&!novoOn,ativos>0):''}
     ${can('leilao.criar')?it('novo','Novo leilão',null,'novoMenu',novoOn):''}
+    ${can('leilao.criar')?it('pequenoValor','Pequeno valor (sem cotação)',(db.pedidos||[]).filter(p=>ehPV(p)&&pst(p)==='revisao').length||'','tab',ui.tab==='pequenoValor',(db.pedidos||[]).some(p=>ehPV(p)&&pst(p)==='revisao')):''}
     ${can('leilao.criar')?it('compraDireta','Compra direta (contrato)',pedRevisao()?pedRevisao()+' p/ aprovar':'','tab',ui.tab==='compraDireta',pedRevisao()>0):''}
     <div class="sec">Cadastros</div>
     ${it('materiais','Materiais',db.materiais.length,'tab',ui.tab==='materiais')}
@@ -1548,12 +1550,12 @@ function renderAdmin(){
     <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
-  const titulos={compraDireta:'Compra direta (contrato)',calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
+  const titulos={pequenoValor:'Compra de pequeno valor',compraDireta:'Compra direta (contrato)',calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
   let titulo=ui.tab==='fluxo'?'Fluxograma do processo de compras':ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
   if(isReq&&ui.view==='form'){titulo=ui.reqDraft&&ui.reqDraft.id?'Editar requisição':'Nova requisição';}
-  if(ui.view==='pedido'&&rq){titulo='Pedido direto · '+esc(rq.numero);crumb=marca[1]+' › Compras pendentes';}
+  if(ui.view==='pedido'&&rq){titulo=(ui.pedModo==='pv'?'Pequeno valor · ':'Pedido direto · ')+esc(rq.numero);crumb=marca[1]+' › Compras pendentes';}
   if(ui.view==='det'&&rq){titulo='Requisição '+esc(rq.numero);crumb=marca[1]+(isReq?' › Requisições':' › Compras pendentes');}
   if(ui.tab==='leiloes'&&ui.view==='det'&&l){titulo=esc(l.titulo);crumb='Leilão Reverso › Leilões';}
   let body;
@@ -1564,6 +1566,7 @@ function renderAdmin(){
   else if(isReq&&ui.tab==='workflow')body=vWorkflow();
   else if(isReq)body=ui.view==='form'?vReqForm():(ui.view==='det'&&rq)?vReqDet(rq):vReqs();
   else if(ui.tab==='pendentes')body=(ui.view==='pedido'&&rq)?vPedido(rq):(ui.view==='det'&&rq)?vReqDet(rq):vPendentes();
+  else if(ui.tab==='pequenoValor')body=(ui.view==='ped'&&pedidoPorId(ui.id))?vPedidoDet(pedidoPorId(ui.id)):vPequenoValor();
   else if(ui.tab==='compraDireta')body=(ui.view==='ped'&&pedidoPorId(ui.id))?vPedidoDet(pedidoPorId(ui.id)):vCompraDireta();
   else if(ui.tab==='materiais')body=vMateriais();
   else if(ui.tab==='grupos')body=vGrupos();
@@ -1604,7 +1607,7 @@ const reqsDoPedido=p=>db.requisicoes.filter(r=>(p.reqIds||[]).includes(r.id));
 function pedidoTexto(p){const f=forn(p.forn),rq=reqsDoPedido(p);
   return `Prezado(a) ${f.contato||f.razao},
 
-Segue o pedido de compra ${p.numero} da ${db.config.empresa}, conforme o contrato ${p.contratoNum?'nº '+p.contratoNum+' ':''}vigente até ${dataBR(p.contratoVal)}.
+Segue o pedido de compra ${p.numero} da ${db.config.empresa}, ${ehPV(p)?'na modalidade compra de pequeno valor (sem cotação)':'conforme o contrato '+(p.contratoNum?'nº '+p.contratoNum+' ':'')+'vigente até '+dataBR(p.contratoVal)}.
 
 Itens:
 ${p.itens.map(x=>`  • ${x.snap.nome}${x.tam?' — tam. '+x.tam:''} — ${fmtN(x.qtd)} ${x.snap.unidade} × ${fmt(x.valor)} = ${fmt(x.qtd*x.valor)}`).join('\n')}
@@ -1621,7 +1624,7 @@ function pedidoHtml(p){const f=forn(p.forn),c=db.config,td='style="padding:7px 9
   return `<div style="font-family:Arial,sans-serif;max-width:680px;color:#1c2333">
   <div style="background:#0f5c8c;color:#fff;padding:14px 18px;border-radius:8px 8px 0 0"><b style="font-size:18px">Pedido de compra ${esc(p.numero)}</b><br><span style="font-size:13px">${esc(c.empresa)}${c.cnpj?' · CNPJ '+esc(c.cnpj):''}</span></div>
   <div style="border:1px solid #e5e8ef;border-top:0;padding:16px 18px;border-radius:0 0 8px 8px">
-  <p style="margin:0 0 12px">Prezado(a) ${esc(f.contato||f.razao)},<br>segue o pedido de compra conforme o contrato ${p.contratoNum?'nº <b>'+esc(p.contratoNum)+'</b> ':''}vigente até <b>${dataBR(p.contratoVal)}</b>.</p>
+  <p style="margin:0 0 12px">Prezado(a) ${esc(f.contato||f.razao)},<br>segue o pedido de compra ${modEmail(p)}.</p>
   <table style="border-collapse:collapse;width:100%;font-size:14px"><thead><tr><th style="text-align:left;padding:7px 9px;background:#f2f4f8">Material</th><th style="text-align:right;padding:7px 9px;background:#f2f4f8">Qtd.</th><th style="text-align:right;padding:7px 9px;background:#f2f4f8">Valor unit.</th><th style="text-align:right;padding:7px 9px;background:#f2f4f8">Total</th></tr></thead><tbody>
   ${p.itens.map(x=>`<tr><td ${td}><b>${esc(x.snap.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}${x.snap.ca?'<br><span style="color:#666;font-size:12px">'+esc(caTxt(x.snap))+'</span>':''}</td><td ${td} align="right">${fmtN(x.qtd)} ${esc(x.snap.unidade)}</td><td ${td} align="right">${fmt(x.valor)}</td><td ${td} align="right">${fmt(x.qtd*x.valor)}</td></tr>`).join('')}
   <tr><td colspan="3" style="padding:9px;text-align:right"><b>Total do pedido</b></td><td style="padding:9px;text-align:right;font-size:16px"><b>${fmt(p.total)}</b></td></tr></tbody></table>
@@ -1635,8 +1638,8 @@ const statusPedido=p=>p.envio&&p.envio.ok?`<span class="tag t-ativo" style="text
   :p.enviadoEm?`<span class="tag t-ativo" style="text-transform:none">✔ enviado ${new Date(p.enviadoEm).toLocaleDateString('pt-BR')} · ${esc((ICON_ENV[p.via]||'').replace(/^\S+\s/,''))}</span>`
   :`<span class="tag t-fechado" style="text-transform:none">⚠ ${p.envio&&p.envio.erro?esc(p.envio.erro):'não enviado'}</span>`;
 function caixaPedido(r){const p=pedidoDaReq(r);if(!p)return '';const f=forn(p.forn);
-  return `<div class="card" style="border-color:var(--ok)"><div class="row"><div class="sp"><h2 style="margin:0">📄 Pedido de compra ${esc(p.numero)} · direto por contrato</h2>
-    <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}até ${dataBR(p.contratoVal)} · emitido em ${hora(p.ts)} por ${esc(p.por)}</div></div>
+  return `<div class="card" style="border-color:var(--ok)"><div class="row"><div class="sp"><h2 style="margin:0">📄 Pedido de compra ${esc(p.numero)} · ${ehPV(p)?'pequeno valor':'direto por contrato'}</h2>
+    <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · ${modCurto(p)} · emitido em ${hora(p.ts)} por ${esc(p.por)}</div></div>
     <b style="font-size:20px">${fmt(p.total)}</b></div>
     <div class="row" style="margin-top:10px">${p.legado?'':tagPed(p)}<button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF do pedido</button>${!p.legado&&ui.mod==='leilao'?`<button class="btn sm sec" data-act="pedAbrir" data-id="${p.id}">${pst(p)==='revisao'?'Analisar resposta do fornecedor':'Abrir pedido'}</button>`:''}${statusPedido(p)}${ui.mod==='leilao'&&!p.legado?`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'} por e-mail</button>`:''}</div></div>`;}
 // envia o pedido direto ao e-mail do fornecedor (cópia para o comprador)
@@ -1651,9 +1654,9 @@ function enviarPedidoEmail(p,modo){
     .then(()=>{const x=(db.pedidos||[]).find(y=>y.id===p.id)||p;x.envio={ok:true,ts:Date.now(),para:para.join(', ')};x.enviadoEm=x.envio.ts;x.via='auto';save();render();return true;})
     .catch(()=>{const x=(db.pedidos||[]).find(y=>y.id===p.id)||p;x.envio={ok:false,ts:Date.now(),erro:'falha de conexão no envio'};save();render();return false;});
 }
-function criarPedido(f,itens,g,reqIds){
+function criarPedido(f,itens,g,reqIds,tipo){
   db.pedidos=db.pedidos||[];db.seqPed=(db.seqPed||0)+1;const ts=Date.now();
-  const p={id:uid(),numero:'PC-'+String(db.seqPed).padStart(4,'0'),forn:f.id,razao:f.razao,contratoNum:f.contratoNum||'',contratoVal:f.contratoVal,itens,
+  const pv=tipo==='pequeno';const p={id:uid(),numero:'PC-'+String(db.seqPed).padStart(4,'0'),tipo:pv?'pequeno':'contrato',limitePV:pv?LIM_PV():null,forn:f.id,razao:f.razao,contratoNum:pv?'':(f.contratoNum||''),contratoVal:pv?'':f.contratoVal,itens,
     total:+itens.reduce((s,x)=>s+x.qtd*x.valor,0).toFixed(2),prazo:Math.max(1,parseInt(g('prazo'))||10),local:g('local'),formaPag:g('formaPag'),prazoPag:g('prazoPag'),frete:g('frete'),condicoes:g('condicoes'),ts,por:usuarioComprador(),reqIds:reqIds||[]};
   p.itens.forEach(x=>{const h=historico(x.mat),u=h.filter(e=>e.fornId===f.id).pop()||h[h.length-1];x.ultimo=u?u.valor:null;});
   p.status='enviado';p.prazoOriginal=p.prazo;garantirToken(p);
@@ -1666,7 +1669,7 @@ function aposEmitir(p){
   if(ok){toast(`Pedido ${p.numero} emitido. Enviando para ${forn(p.forn).email}…`);enviarPedidoEmail(p,'novo').then(v=>toast(v?`Pedido ${p.numero} enviado ao fornecedor (com o link do portal para confirmar ou ajustar valores).`:`Pedido ${p.numero} emitido, mas o e-mail não foi enviado.`,!v));}
   else{enviarPedidoEmail(p);save();toast(`Pedido ${p.numero} emitido. ${forn(p.forn).email?'Envio automático por e-mail não configurado (Configurações › Notificações por e-mail): use os botões para enviar.':'Fornecedor sem e-mail cadastrado.'}`,true);}
 }
-const campoCond=(lc,f,local)=>`<div><label>Prazo de entrega (dias) *</label><input name="prazo" type="number" min="1" required value="${(f&&f.contratoPrazo)||10}"></div>
+const campoCond=(lc,f,local)=>`<div><label>Prazo de entrega (dias) *</label><input name="prazo" type="number" min="1" required value="${(f&&f.contrato&&f.contratoPrazo)||10}"></div>
     <div><label>Local de entrega</label><input name="local" data-k="cd_local" value="${esc(local||'')}"></div>
     <div><label>Forma de pagamento</label><select name="formaPag"><option value="">—</option>${FORMAS_PAG.map(x=>`<option ${x===lc.formaPag?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
     <div><label>Prazo de pagamento</label><select name="prazoPag"><option value="">—</option>${PRAZOS_PAG.map(x=>`<option ${x===lc.prazoPag?'selected':''}>${esc(x)}</option>`).join('')}</select></div>
@@ -1677,6 +1680,7 @@ const avisoEnvio=f=>notifCfg().url&&notifCfg().ativo!==false?(f&&f.email?`<span 
 const ultPreco=(f,matId)=>{const h=historico(matId);const doF=h.filter(e=>e.fornId===f.id).pop();return (doF||h[h.length-1]||{}).valor||'';};
 // pedido direto a partir de requisição aprovada (Compras pendentes)
 function vPedido(r){
+  if(ui.pedModo==='pv')return vPedidoPV(r);
   const ops=fornContrato(r.itens),fsel=ops.find(f=>f.id===ui.pedForn)||ops[0];
   if(!ops.length)return `<div class="card"><h2>Pedido direto · ${esc(r.numero)}</h2><div class="note warn">Nenhum fornecedor com contrato vigente cobre todas as categorias desta requisição. Cadastre o contrato em Fornecedores ou gere um leilão.</div><div class="row" style="margin-top:10px"><button class="btn sec" data-act="voltarReq">Voltar</button></div></div>`;
   return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido direto ao fornecedor com contrato · ${esc(r.numero)}</h2>
@@ -1690,8 +1694,29 @@ function vPedido(r){
       <td class="num"><input name="v_${i}" type="number" min="0.01" step="0.01" required value="${ultPreco(fsel,x.mat)}" style="max-width:150px;text-align:right"></td></tr>`;}).join('')}</tbody></table></div>
     <div class="row" style="margin-top:12px"><button class="btn okb">✉️ Emitir e enviar pedido ao fornecedor</button>${avisoEnvio(fsel)}</div></form></div>`;
 }
+// pequeno valor a partir de requisição aprovada
+function vPedidoPV(r){
+  const fs=db.fornecedores.slice().sort((a,b)=>a.razao.localeCompare(b.razao)),fsel=fs.find(f=>f.id===ui.pedForn)||null,est=estimReq(r);
+  return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de pequeno valor (sem cotação) · ${esc(r.numero)}</h2>
+    <div class="small muted">Até ${fmt(LIM_PV())} por fornecedor por semana: dispensa leilão e as 3 cotações. Estimado da requisição: <b>${fmt(est)}</b>.</div></div><button class="btn sm sec" data-act="voltarReq">Voltar</button></div>
+  <form data-form="pedido" data-id="${r.id}" data-modo="pv" style="margin-top:12px"><div class="grid">
+    <div style="grid-column:1/-1"><label>Fornecedor *</label><select name="forn" id="pedForn"><option value="">Selecione…</option>${fs.map(f=>`<option value="${f.id}" ${fsel&&f.id===fsel.id?'selected':''} ${dispPV(f.id)<=0?'disabled':''}>${esc(f.razao)} — disponível na semana ${fmt(dispPV(f.id))}</option>`).join('')}</select></div>
+    ${fsel?campoCond(db.config.ultCond||{},null,r.obra):''}</div>
+    ${fsel?`${barraPV(fsel.id,0)}
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Valor unitário (R$) *</th></tr></thead><tbody>
+    ${r.itens.map((x,i)=>{const m=mat(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${tamTag(x)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td>
+      <td class="num"><input name="v_${i}" type="number" min="0.01" step="0.01" required value="${ultPreco(fsel,x.mat)}" style="max-width:150px;text-align:right"></td></tr>`;}).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:12px"><button class="btn okb">✉️ Emitir e enviar pedido ao fornecedor</button>${avisoEnvio(fsel)}</div>`:''}</form></div>`;
+}
 function emitirPedido(form,fd){
   const r=db.requisicoes.find(x=>x.id===form.dataset.id);if(!r||r.status!=='aprovada')return toast('A requisição não está mais aprovada aguardando compra.',true);
+  if(form.dataset.modo==='pv'){const f=db.fornecedores.find(x=>x.id===fd.get('forn'));if(!f)return toast('Escolha o fornecedor.',true);
+    const itens=r.itens.map((x,i)=>({mat:x.mat,snap:snap(mat(x.mat)),qtd:x.qtd,tam:x.tam||'',valor:Math.round(parseFloat(fd.get('v_'+i))*100)/100}));
+    if(itens.some(x=>!(x.valor>0)))return toast('Informe o valor unitário de todos os itens.',true);
+    const tot=itens.reduce((s,x)=>s+x.qtd*x.valor,0);if(usadoPV(f.id)+tot>LIM_PV()+0.004)return toast(`Acima do limite semanal: pedido ${fmt(tot)}, disponível ${fmt(dispPV(f.id))} para ${f.razao}. Faça leilão ou escolha outro fornecedor.`,true);
+    const g=k=>(fd.get(k)||'').toString().trim(),p=criarPedido(f,itens,g,[r.id],'pequeno');
+    r.status='atendida';r.pedidoId=p.id;logReq(r,'Pedido de pequeno valor '+p.numero,f.razao+' · '+fmt(p.total),usuarioComprador());
+    ui={...ui,tab:'pendentes',view:'det',id:r.id,pedForn:null,pedModo:null};aposEmitir(p);render();return;}
   const f=db.fornecedores.find(x=>x.id===fd.get('forn'));if(!contratoCobre(f,r.itens))return toast('Contrato do fornecedor vencido ou sem as categorias desta requisição.',true);
   const itens=r.itens.map((x,i)=>({mat:x.mat,snap:snap(mat(x.mat)),qtd:x.qtd,tam:x.tam||'',valor:Math.round(parseFloat(fd.get('v_'+i))*100)/100}));
   if(itens.some(x=>!(x.valor>0)))return toast('Informe o valor unitário de todos os itens.',true);
@@ -1701,9 +1726,9 @@ function emitirPedido(form,fd){
 }
 // Menu "Compra direta": pedido ao fornecedor com contrato sem requisição
 function vCompraDireta(){
-  const vig=fornVigentes(),d=ui.cd||(ui.cd={forn:'',itens:[]}),f=vig.find(x=>x.id===d.forn)||null,lc=db.config.ultCond||{},P=pedidos();
+  const vig=fornVigentes(),d=ui.cd||(ui.cd={forn:'',itens:[]}),f=vig.find(x=>x.id===d.forn)||null,lc=db.config.ultCond||{},P=pedidos().filter(p=>!ehPV(p));
   const lista=`<div class="card"><div class="row"><h2 class="sp" style="margin:0">Pedidos de compra (${P.length})</h2></div>${P.length?`<div class="tw" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Fornecedor</th><th>Origem</th><th>Emitido</th><th class="num">Itens</th><th class="num">Total</th><th>Envio</th><th></th></tr></thead><tbody>
-    ${P.slice(0,50).map(p=>`<tr><td><b>${esc(p.numero)}</b></td><td>${esc(forn(p.forn).razao||p.razao)}<div class="small muted">contrato ${p.contratoNum?'nº '+esc(p.contratoNum):''} até ${dataBR(p.contratoVal)}</div></td><td class="small">${reqsDoPedido(p).length?reqsDoPedido(p).map(r=>esc(r.numero)).join(', '):'Compra direta'}</td><td class="small">${hora(p.ts)}<div class="muted">${esc(p.por)}</div></td><td class="num">${p.itens.length}</td><td class="num"><b>${fmt(p.total)}</b></td><td>${p.legado?'':tagPed(p)+'<br>'}${statusPedido(p)}</td>
+    ${P.slice(0,50).map(p=>`<tr><td><b>${esc(p.numero)}</b></td><td>${esc(forn(p.forn).razao||p.razao)}<div class="small muted">${modCurto(p)}</div></td><td class="small">${reqsDoPedido(p).length?reqsDoPedido(p).map(r=>esc(r.numero)).join(', '):'Compra direta'}</td><td class="small">${hora(p.ts)}<div class="muted">${esc(p.por)}</div></td><td class="num">${p.itens.length}</td><td class="num"><b>${fmt(p.total)}</b></td><td>${p.legado?'':tagPed(p)+'<br>'}${statusPedido(p)}</td>
       <td class="num"><div class="row" style="justify-content:flex-end">${p.legado?'':`<button class="btn sm ${pst(p)==='revisao'?'':'sec'}" data-act="pedAbrir" data-id="${p.id}">${pst(p)==='revisao'?'Analisar':'Abrir'}</button>`}<button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button>${p.legado?'':`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}" title="Enviar por e-mail ao fornecedor">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'}</button>`}${p.envio&&p.envio.ok?'':botoesPedido(p)}${ehAdmin()?`<button class="btn sm dan" data-act="pedExcluir" data-id="${p.id}" title="Excluir pedido">Excluir</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhum pedido emitido ainda.</div>'}</div>`;
   if(!vig.length)return `<div class="card"><h2>Compra direta de fornecedor com contrato</h2><div class="note warn">Nenhum fornecedor com contrato vigente. Cadastre o contrato e a validade em <b>Fornecedores › Editar</b>.</div><div class="row" style="margin-top:10px"><button class="btn sec" data-act="tab" data-v="fornecedores">Ir para Fornecedores</button></div></div>${lista}`;
   const mats=f?db.materiais.filter(m=>gruposContrato(f).some(g=>g.id===m.grupo)).sort((a,b)=>a.nome.localeCompare(b.nome)):[];
@@ -1728,7 +1753,7 @@ function vCompraDireta(){
 function filtrarCd(q){const ms=document.getElementById('cdMat');if(!ms)return;const k=semAcento(q);let n=0,last='';[...ms.options].forEach(o=>{if(!o.value)return;const ok=!k||semAcento(o.textContent).includes(k);o.hidden=!ok;if(ok){n++;last=o.value;}});if(ms.value&&ms.selectedOptions[0]&&ms.selectedOptions[0].hidden){ms.value='';atualizarCdTam();}if(k&&n===1&&!ms.value){ms.value=last;atualizarCdTam();}}
 function atualizarCdTam(){const ms=document.getElementById('cdMat'),ts=document.getElementById('cdTam'),vl=document.getElementById('cdVal');if(!ms||!ts)return;
   const m=db.materiais.find(x=>x.id===ms.value),t=tamanhosDe(m);ts.innerHTML='<option value="">'+(t.length?'Escolha…':'—')+'</option>'+t.map(x=>`<option>${esc(x)}</option>`).join('');ts.disabled=!t.length;
-  const f=db.fornecedores.find(x=>x.id===(ui.cd||{}).forn);if(m&&f&&vl&&!vl.value)vl.value=ultPreco(f,m.id);}
+  const f=db.fornecedores.find(x=>x.id===(ui.tab==='pequenoValor'?(ui.pv||{}).forn:(ui.cd||{}).forn));if(m&&f&&vl&&!vl.value)vl.value=ultPreco(f,m.id);}
 function emitirCompraDireta(form,fd){
   const d=ui.cd||{itens:[]},f=db.fornecedores.find(x=>x.id===d.forn);
   if(!contratoVigente(f))return toast('Escolha um fornecedor com contrato vigente.',true);
@@ -1747,7 +1772,7 @@ function imprimirPedidoDados(d,extra){
   <table class="meta"><tbody>
     <tr><td>Situação</td><td><b>${STX[d.status]||d.status}</b>${d.decisao&&d.decisao.ts?' em '+new Date(d.decisao.ts).toLocaleString('pt-BR'):''}</td></tr>
     <tr><td>Fornecedor</td><td><b>${esc(d.forn)}</b>${d.fornCnpj?' · CNPJ '+esc(d.fornCnpj):''}${d.fornEmail?' · '+esc(d.fornEmail):''}</td></tr>
-    <tr><td>Modalidade</td><td>Compra direta por contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}(vigente até ${dataBR(d.contratoVal)}) — dispensa leilão e cotações</td></tr>
+    <tr><td>Modalidade</td><td>${modLongo(d)}</td></tr>
     ${extra||''}
     <tr><td>Prazo de entrega</td><td>${rev?d.resposta.prazo:d.prazo} dia(s) corridos a partir deste pedido</td></tr>
     ${d.local?`<tr><td>Local de entrega</td><td>${esc(d.local)}</td></tr>`:''}
@@ -1768,9 +1793,9 @@ const PST={enviado:['Aguardando fornecedor','t-fechado'],revisao:['Valores alter
 const pst=p=>p.status||'enviado';
 const tagPed=p=>`<span class="tag ${(PST[pst(p)]||PST.enviado)[1]}" style="text-transform:none">${(PST[pst(p)]||PST.enviado)[0]}</span>`;
 const linkPedido=t=>(NUVEM?location.origin+location.pathname:location.href.split('#')[0])+'#pedido/'+t;
-const pedRevisao=()=>(db.pedidos||[]).filter(p=>pst(p)==='revisao').length;
+const pedRevisao=()=>(db.pedidos||[]).filter(p=>!ehPV(p)&&pst(p)==='revisao').length;
 // dados que o fornecedor vê (sem nada interno da empresa)
-function projPedido(p){const c=db.config;return {numero:p.numero,empresa:c.empresa,cnpj:c.cnpj||'',comprador:c.comprador||'',por:p.por,forn:p.razao||forn(p.forn).razao,fornCnpj:forn(p.forn).cnpj||'',fornEmail:forn(p.forn).email||'',contratoNum:p.contratoNum,contratoVal:p.contratoVal,
+function projPedido(p){const c=db.config;return {tipo:p.tipo||'contrato',limitePV:p.limitePV||null,numero:p.numero,empresa:c.empresa,cnpj:c.cnpj||'',comprador:c.comprador||'',por:p.por,forn:p.razao||forn(p.forn).razao,fornCnpj:forn(p.forn).cnpj||'',fornEmail:forn(p.forn).email||'',contratoNum:p.contratoNum,contratoVal:p.contratoVal,
   itens:p.itens.map(x=>({nome:x.snap.nome,unidade:x.snap.unidade,grupo:x.snap.grupoNome,ca:x.snap.ca?caTxt(x.snap):'',codigo:x.snap.codigo||'',tam:x.tam||'',qtd:x.qtd,valor:x.valor,ultimo:x.ultimo||null,original:x.valorOriginal||null})),
   total:p.total,prazo:p.prazo,local:p.local||'',formaPag:p.formaPag||'',prazoPag:p.prazoPag||'',frete:p.frete||'',condicoes:p.condicoes||'',ts:p.ts,status:pst(p),
   devolucao:p.devolucao||null,resposta:p.resposta||null,decisao:p.decisao||null};}
@@ -1822,8 +1847,9 @@ function vPedidoDet(p){
   const f=forn(p.forn),r=p.resposta,rev=pst(p)==='revisao',fin=['aprovado','confirmado','cancelado'].includes(pst(p));
   const vr=(a,b)=>!a||!b?'—':`<span style="color:${b>a?'var(--bad)':b<a?'var(--ok)':'var(--mut)'}">${b>a?'▲ +':b<a?'▼ ':''}${((b-a)/a*100).toFixed(1)}%</span>`;
   return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido ${esc(p.numero)} ${tagPed(p)}</h2>
-    <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}até ${dataBR(p.contratoVal)} · emitido em ${hora(p.ts)} por ${esc(p.por)}${reqsDoPedido(p).length?' · requisição '+reqsDoPedido(p).map(x=>esc(x.numero)).join(', '):''}</div></div>
-    <button class="btn sm sec" data-act="tab" data-v="compraDireta">Voltar</button><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF</button></div>
+    <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · ${modCurto(p)} · emitido em ${hora(p.ts)} por ${esc(p.por)}${reqsDoPedido(p).length?' · requisição '+reqsDoPedido(p).map(x=>esc(x.numero)).join(', '):''}</div></div>
+    <button class="btn sm sec" data-act="tab" data-v="${ehPV(p)?'pequenoValor':'compraDireta'}">Voltar</button><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF</button></div>
+    ${ehPV(p)&&pst(p)!=='cancelado'?(()=>{const us=usadoPV(p.forn,p.ts,p.id),t=totalVigente(p),L=p.limitePV||LIM_PV(),ov=us+t>L+0.004;return `<div class="note ${ov?'warn':''}" style="margin-top:12px">💲 Pequeno valor: este pedido ${fmt(t)} + outros na mesma semana ${fmt(us)} = <b>${fmt(us+t)}</b> de ${fmt(L)}${ov?' — <b style="color:var(--bad)">acima do limite semanal</b>':''}.</div>`;})():''}
     ${rev?`<div class="note warn" style="margin-top:12px">🔔 <b>O fornecedor alterou os valores</b> em ${hora(r.ts)}. Confira e aprove a compra, devolva com um comentário ou cancele.</div>`:''}
     ${pst(p)==='enviado'?`<div class="note" style="margin-top:12px">Aguardando o fornecedor confirmar ou ajustar os valores no portal.${p.devolucao?' <b>Devolvido</b> em '+hora(p.devolucao.ts)+': '+esc(p.devolucao.obs):''}</div>`:''}
     ${p.decisao?`<div class="sigbox" style="margin-top:12px">${p.decisao.acao==='aprovado'?'✔ Compra aprovada':p.decisao.acao==='confirmado'?'✔ Confirmado pelo fornecedor':'✖ Cancelado'} em ${hora(p.decisao.ts)} · ${esc(p.decisao.por||'')}</div>`:''}
@@ -1854,7 +1880,7 @@ function renderPedidoPortal(token){
   const base=i=>pend?resp.itens[i]:d.resposta&&d.status==='revisao'?d.resposta.itens[i]:d.itens[i].valor;
   app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">${esc(d.forn)} · pedido de ${esc(d.empresa)}</div></div>${ferramentas()}${preview?'<button class="btn sm sec" style="margin-left:8px;background:transparent;color:#fff;border-color:#8fa0c4" data-act="painel">← Voltar ao painel</button>':''}</header><main>
   ${preview?'<div class="note warn" style="margin-bottom:14px">👁 <b>Modo visualização</b>: este aparelho está conectado como usuário da empresa ('+esc((nv.perfil||{}).nome||'')+'), por isso os campos estão bloqueados. O fornecedor, no aparelho dele, consegue alterar os valores normalmente.<br><span class="small">Para testar como fornecedor neste computador, abra o link numa <b>janela anônima</b> (Ctrl+Shift+N no Chrome) ou em outro navegador/celular.</span></div>':''}
-  <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de compra ${esc(d.numero)}</h2><div class="small muted" style="margin-top:4px">${esc(d.empresa)}${d.cnpj?' · CNPJ '+esc(d.cnpj):''} · emitido em ${hora(d.ts)} por ${esc(d.por)} · contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}até ${dataBR(d.contratoVal)}</div></div><button type="button" class="btn okb" data-act="pedPdfForn" data-t="${esc(token)}">📄 Gerar PDF do pedido</button></div>
+  <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de compra ${esc(d.numero)}</h2><div class="small muted" style="margin-top:4px">${esc(d.empresa)}${d.cnpj?' · CNPJ '+esc(d.cnpj):''} · emitido em ${hora(d.ts)} por ${esc(d.por)} · ${modCurto(d)}</div></div><button type="button" class="btn okb" data-act="pedPdfForn" data-t="${esc(token)}">📄 Gerar PDF do pedido</button></div>
     <div class="${st[1]}" style="margin-top:12px">${st[0]}</div>
     ${d.devolucao&&aberto?`<div class="note warn" style="margin-top:10px">↩ <b>O comprador devolveu o pedido para ajuste</b> em ${hora(d.devolucao.ts)}: ${esc(d.devolucao.obs)}</div>`:''}
     <div class="wfgrid">${d.local?`<div><span>Local de entrega</span><b>${esc(d.local)}</b></div>`:''}${condLinhas(d).map(([k,v])=>`<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
@@ -1894,6 +1920,59 @@ function responderPedido(form,fd,acao){
   db.respostasPedido=db.respostasPedido||{};db.respostasPedido[token]={acao,itens:acao==='confirmar'?p.itens.map(x=>x.valor):itens,prazo:acao==='confirmar'?p.prazo:prazo,obs,ts:Date.now()};
   processarRespostasPedido();save();render();toast(acao==='confirmar'?'Pedido confirmado. Obrigado!':'Valores enviados para o comprador aprovar.');
 }
+/* ===================== Compra de pequeno valor (sem cotação) ===================== */
+// Até o limite por fornecedor por semana (seg–dom), o comprador emite o pedido direto, sem leilão e sem cotações.
+const LIM_PV=()=>+((db.config.pequenoValor||{}).limite||1000);
+const inicioSemana=(ts=Date.now())=>{const d=new Date(ts);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime();};
+const fimSemana=ts=>inicioSemana(ts)+7*864e5-1;
+const ehPV=p=>p&&p.tipo==='pequeno';
+const totalVigente=p=>pst(p)==='revisao'&&p.resposta?totalResp(p):p.total;
+function usadoPV(fid,ts=Date.now(),exceto){const a=inicioSemana(ts),b=a+7*864e5;
+  return +(db.pedidos||[]).filter(p=>ehPV(p)&&p.forn===fid&&p.id!==exceto&&pst(p)!=='cancelado'&&p.ts>=a&&p.ts<b).reduce((s,p)=>s+totalVigente(p),0).toFixed(2);}
+const dispPV=(fid,ts)=>Math.max(0,+(LIM_PV()-usadoPV(fid,ts)).toFixed(2));
+// textos da modalidade do pedido
+const modCurto=p=>ehPV(p)?'pequeno valor · sem cotação':`contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}até ${dataBR(p.contratoVal)}`;
+const modLongo=p=>ehPV(p)?`Compra de pequeno valor (até ${fmt(p.limitePV||LIM_PV())} por fornecedor por semana) — dispensa leilão e cotações`:`Compra direta por contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}(vigente até ${dataBR(p.contratoVal)}) — dispensa leilão e cotações`;
+const modEmail=p=>ehPV(p)?'na modalidade <b>compra de pequeno valor</b> (sem cotação)':`conforme o contrato ${p.contratoNum?'nº <b>'+esc(p.contratoNum)+'</b> ':''}vigente até <b>${dataBR(p.contratoVal)}</b>`;
+function barraPV(fid,extra){const lim=LIM_PV(),us=usadoPV(fid),tot=us+(extra||0),pct=Math.min(100,tot/lim*100),over=tot>lim+0.004;
+  return `<div style="margin-top:8px"><div class="row small" style="gap:6px"><span>Usado nesta semana (${new Date(inicioSemana()).toLocaleDateString('pt-BR')} a ${new Date(fimSemana(Date.now())).toLocaleDateString('pt-BR')}): <b>${fmt(us)}</b></span>${extra?`<span>+ este pedido <b>${fmt(extra)}</b></span>`:''}<span class="sp"></span><span>Limite <b>${fmt(lim)}</b> · disponível <b style="color:${over?'var(--bad)':'var(--ok)'}">${fmt(Math.max(0,lim-tot))}</b></span></div>
+    <div style="height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:4px"><div style="height:100%;width:${pct}%;background:${over?'var(--bad)':pct>80?'var(--warn)':'var(--ok)'}"></div></div>
+    ${over?`<div class="small" style="color:var(--bad);margin-top:4px"><b>Acima do limite semanal deste fornecedor.</b> Reduza o pedido ou faça leilão/cotação.</div>`:''}</div>`;}
+function vPequenoValor(){
+  const lim=LIM_PV(),fs=db.fornecedores.slice().sort((a,b)=>a.razao.localeCompare(b.razao)),d=ui.pv||(ui.pv={forn:'',itens:[]}),f=fs.find(x=>x.id===d.forn)||null,lc=db.config.ultCond||{};
+  const P=pedidos().filter(ehPV),total=+d.itens.reduce((s,x)=>s+x.qtd*(x.valor||0),0).toFixed(2),over=f&&usadoPV(f.id)+total>lim+0.004;
+  const mats=db.materiais.slice().sort((a,b)=>a.nome.localeCompare(b.nome));
+  return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Compra de pequeno valor (sem cotação)</h2>
+    <div class="small muted">Compras até <b>${fmt(lim)}</b> por fornecedor por semana dispensam leilão e as 3 cotações. O pedido vai por e-mail ao fornecedor, que confirma no portal — mesmo fluxo da compra por contrato.</div></div></div>
+    ${can('config')?`<form data-form="limitePV" class="row" style="margin-top:10px;gap:8px;align-items:end"><div><label>Limite por fornecedor por semana (R$)</label><input name="limite" type="number" min="1" step="0.01" value="${lim}" style="max-width:180px"></div><button class="btn sm sec">Salvar limite</button><span class="small muted">Semana de segunda a domingo. Só Administrador e quem tem acesso a Configurações altera.</span></form>`:''}
+  <form data-form="pequenoValor" style="margin-top:14px"><div class="grid">
+    <div style="grid-column:1/-1"><label>Fornecedor *</label><select name="forn" id="pvForn"><option value="">Selecione…</option>${fs.map(x=>{const di=dispPV(x.id);return `<option value="${x.id}" ${x.id===d.forn?'selected':''} ${di<=0?'disabled':''}>${esc(x.razao)} — disponível na semana ${fmt(di)}${contratoVigente(x)?' · tem contrato':''}</option>`;}).join('')}</select></div></div>
+  ${f?`${barraPV(f.id,total)}
+    ${contratoVigente(f)?`<div class="note" style="margin-top:10px">Este fornecedor tem <b>contrato vigente</b>: você também pode usar <b>Compra direta (contrato)</b>, que não tem limite semanal.</div>`:''}
+    <h3 style="margin:16px 0 6px">Itens do pedido</h3>
+    <div class="grid" style="grid-template-columns:2.4fr .8fr .8fr 1fr auto;align-items:end;gap:8px">
+      <div><label>Material</label><input data-k="cd_busca" id="cdBusca" placeholder="🔎 Pesquisar material…" style="margin-bottom:6px"><select data-k="cd_mat" id="cdMat"><option value="">Escolha…</option>${mats.map(m=>`<option value="${m.id}">${esc(m.nome)}${m.codigo?' · '+esc(m.codigo):''} (${esc(m.unidade)})</option>`).join('')}</select></div>
+      <div><label>Tamanho</label><select data-k="cd_tam" id="cdTam"><option value="">—</option></select></div>
+      <div><label>Quantidade</label><input data-k="cd_qtd" type="number" min="0.01" step="any"></div>
+      <div><label>Valor unit. (R$)</label><input data-k="cd_val" id="cdVal" type="number" min="0.01" step="0.01"></div>
+      <div><button type="button" class="btn" data-act="pvAdd">+ Adicionar</button></div></div>
+    <div class="tw" style="margin-top:10px">${d.itens.length?`<table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Valor unitário</th><th class="num">Total</th><th></th></tr></thead><tbody>
+      ${d.itens.map((x,i)=>{const m=mat(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${tamTag(x)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${fmt(x.valor)}</td><td class="num">${fmt(x.qtd*x.valor)}</td><td class="num"><button type="button" class="btn sm sec" data-act="pvDel" data-i="${i}">Remover</button></td></tr>`;}).join('')}
+      <tr><td colspan="3" style="text-align:right"><b>Total do pedido</b></td><td class="num"><b style="color:${over?'var(--bad)':'inherit'}">${fmt(total)}</b></td><td></td></tr></tbody></table>`:'<div class="empty">Adicione os materiais do pedido.</div>'}</div>
+    <h3 style="margin:16px 0 6px">Entrega e pagamento</h3><div class="grid">${campoCond(lc,null,'')}</div>
+    <div class="row" style="margin-top:14px"><button class="btn okb" ${d.itens.length&&!over?'':'disabled'}>✉️ Emitir e enviar pedido ao fornecedor</button>${avisoEnvio(f)}</div>`:''}</form></div>
+  <div class="card"><h2>Pedidos de pequeno valor (${P.length})</h2>${P.length?`<div class="tw"><table><thead><tr><th>Pedido</th><th>Fornecedor</th><th>Origem</th><th>Emitido</th><th class="num">Total</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${P.slice(0,50).map(p=>`<tr><td><b>${esc(p.numero)}</b></td><td>${esc(forn(p.forn).razao||p.razao)}</td><td class="small">${reqsDoPedido(p).map(r=>esc(r.numero)).join(', ')||'Pequeno valor'}</td><td class="small">${hora(p.ts)}<div class="muted">${esc(p.por)}</div></td><td class="num"><b>${fmt(totalVigente(p))}</b></td><td>${tagPed(p)}<br>${statusPedido(p)}</td>
+      <td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm ${pst(p)==='revisao'?'':'sec'}" data-act="pedAbrir" data-id="${p.id}">${pst(p)==='revisao'?'Analisar':'Abrir'}</button><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button>${ehAdmin()?`<button class="btn sm dan" data-act="pedExcluir" data-id="${p.id}">Excluir</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhum pedido de pequeno valor ainda.</div>'}</div>`;
+}
+function emitirPequenoValor(form,fd){
+  const d=ui.pv||{itens:[]},f=db.fornecedores.find(x=>x.id===d.forn);
+  if(!f)return toast('Escolha o fornecedor.',true);if(!d.itens.length)return toast('Adicione ao menos um material.',true);
+  const itens=d.itens.map(x=>({mat:x.mat,snap:snap(mat(x.mat)),qtd:x.qtd,tam:x.tam||'',valor:x.valor})),tot=itens.reduce((s,x)=>s+x.qtd*x.valor,0);
+  if(usadoPV(f.id)+tot>LIM_PV()+0.004)return toast(`Acima do limite semanal: disponível ${fmt(dispPV(f.id))} para ${f.razao}.`,true);
+  const g=k=>(fd.get(k)||'').toString().trim(),p=criarPedido(f,itens,g,[],'pequeno');
+  ui.pv={forn:f.id,itens:[]};aposEmitir(p);render();
+}
 function vPendentes(){
   const ap=db.requisicoes.filter(r=>r.status==='aprovada').sort((a,b)=>(PESO[a.prioridade]??3)-(PESO[b.prioridade]??3)||(a.dataNec||'9').localeCompare(b.dataNec||'9'));
   const emL=db.requisicoes.filter(r=>r.status==='emLeilao');
@@ -1901,7 +1980,7 @@ function vPendentes(){
     <td>${esc(r.solicitante)}<div class="small muted">${esc(r.setor||'')}</div></td><td>${esc(r.obra||'—')}</td>
     <td>${r.dataNec?dataBR(r.dataNec):'—'}${atrasada(r)?' <span class="tag t-encerrado">atrasada</span>':''}</td><td>${tagPrio(r.prioridade)}</td>
     <td class="small">${r.itens.slice(0,3).map(x=>esc(mat(x.mat).nome)+(x.tam?' tam. '+esc(x.tam):'')+' ('+fmtN(x.qtd)+')').join('<br>')}${r.itens.length>3?`<br><span class="muted">+${r.itens.length-3} item(ns)</span>`:''}</td>
-    <td class="num">${fmt(estimReq(r))}</td><td class="num"><div class="row" style="justify-content:flex-end">${chk&&fornContrato(r.itens).length?`<button class="btn sm okb" data-act="pedidoDireto" data-id="${r.id}" title="Fornecedor com contrato vigente: ${esc(fornContrato(r.itens).map(f=>f.razao).join(', '))}">📄 Pedido direto (contrato)</button>`:''}${chk?`<button class="btn sm" data-act="reqLeilao" data-id="${r.id}">Gerar leilão</button>`:''}<button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></div></td></tr>`;
+    <td class="num">${fmt(estimReq(r))}</td><td class="num"><div class="row" style="justify-content:flex-end">${chk&&estimReq(r)<=LIM_PV()?`<button class="btn sm sec" data-act="pedidoPV" data-id="${r.id}" title="Até ${fmt(LIM_PV())} por fornecedor por semana, sem cotação">💲 Pequeno valor</button>`:''}${chk&&fornContrato(r.itens).length?`<button class="btn sm okb" data-act="pedidoDireto" data-id="${r.id}" title="Fornecedor com contrato vigente: ${esc(fornContrato(r.itens).map(f=>f.razao).join(', '))}">📄 Pedido direto (contrato)</button>`:''}${chk?`<button class="btn sm" data-act="reqLeilao" data-id="${r.id}">Gerar leilão</button>`:''}<button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></div></td></tr>`;
   return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Requisições aprovadas aguardando compra</h2><div class="small muted">Vindas do módulo Requisição de Compras. Selecione uma ou várias para montar um leilão — quantidades do mesmo material são somadas.</div></div>
     ${ap.length?'<button class="btn" data-act="reqLeilaoSel">Gerar leilão com as selecionadas</button>':''}</div>
     ${ap.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th><input type="checkbox" class="reqall" title="Selecionar todas"></th><th>Nº</th><th>Solicitante</th><th>Obra / local</th><th>Necessário até</th><th>Prioridade</th><th>Itens</th><th class="num">Estimado</th><th></th></tr></thead><tbody>${ap.map(r=>linha(r,true)).join('')}</tbody></table></div>`
@@ -2260,7 +2339,7 @@ function vReqDet(r){
   const acoes={rascunho:ui.mod==='leilao'?'':B('editReq','Editar')+X+B('reqEnviar','Enviar para aprovação',''),
     enviada:ui.mod==='leilao'?'':X+(ehDono(r)||can('req.aprovar')?B('reqCancelar','Cancelar'):'')+(podeAprovar(r)?B('reqReprovar','Reprovar','dan')+B('reqAprovar',r.prioridade==='emergencial'?'Aprovar como gestor':'Aprovar','okb'):'')
       +(r.prioridade==='emergencial'&&gestores().length?`<a class="btn sm sec" href="mailto:${encodeURIComponent(gestores().map(g=>g.email).filter(Boolean).join(','))}?subject=${encodeURIComponent('Aprovação emergencial: '+r.numero)}&body=${encodeURIComponent(`Requisição emergencial ${r.numero} aguardando sua aprovação.\nSolicitante: ${r.solicitante}\nObra/local: ${r.obra||'—'}\nNecessário até: ${r.dataNec?dataBR(r.dataNec):'—'}\nItens:\n${r.itens.map(x=>'  • '+mat(x.mat).nome+' — '+fmtN(x.qtd)+' '+mat(x.mat).unidade).join('\n')}\n\nAcesse o módulo Requisição de Compras › Aprovações.`)}">✉ Avisar gestor</a>`:''),
-    aprovada:ui.mod==='leilao'?(fornContrato(r.itens).length?B('pedidoDireto','📄 Pedido direto (contrato)','okb'):'')+B('reqLeilao','Gerar leilão',''):(podeDesaprovar(r)?B('reqDesaprovar','Desaprovar','dan')+B('reqCancelar','Cancelar'):''),
+    aprovada:ui.mod==='leilao'?(fornContrato(r.itens).length?B('pedidoDireto','📄 Pedido direto (contrato)','okb'):'')+B('pedidoPV','💲 Pequeno valor (sem cotação)')+B('reqLeilao','Gerar leilão',''):(podeDesaprovar(r)?B('reqDesaprovar','Desaprovar','dan')+B('reqCancelar','Cancelar'):''),
     reprovada:ui.mod==='leilao'?X:X+B('reqReabrir','Reabrir para ajustes',''),emLeilao:ehAdmin()?X:'',atendida:ehAdmin()?X:'',cancelada:X}[r.status];
   const acoesF=acoes+(ehAdmin()&&['rascunho','enviada','aprovada'].includes(r.status)&&ui.mod==='leilao'||ehAdmin()&&r.status==='aprovada'?X:'');
   return `${caixaPedido(r)}<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">${esc(r.numero)}</h2><div style="margin-top:6px">${tagReq(r)} ${tagPrio(r.prioridade)} ${atrasada(r)?'<span class="tag t-encerrado">atrasada</span>':''}</div></div>
@@ -2555,7 +2634,9 @@ document.addEventListener('click',e=>{
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
     case 'reqAprov':ui={...ui,tab:'workflow',view:null,id:null,reqFiltro:null};window.scrollTo(0,0);break;
     case 'minhaSenha':ui.minhaSenha=true;break;
-    case 'pedidoDireto':ui={...ui,tab:'pendentes',view:'pedido',id:el.dataset.id,pedForn:null};window.scrollTo(0,0);break;
+    case 'pedidoDireto':ui={...ui,tab:'pendentes',view:'pedido',id:el.dataset.id,pedForn:null,pedModo:null};
+    window.scrollTo(0,0);break;
+    case 'pedidoPV':ui={...ui,tab:'pendentes',view:'pedido',id:el.dataset.id,pedForn:null,pedModo:'pv'};window.scrollTo(0,0);break;
     case 'pedPDF':{const p=pedidoPorId(el.dataset.id);if(p)imprimirPedido(p);return;}
     case 'pedReenviar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p)return;if(!notifCfg().url)return toast('Envio automático não configurado (Configurações › Notificações por e-mail). Use os botões Gmail, Outlook ou WhatsApp.',true);
       if(p.envio&&p.envio.ok&&!confirm('Este pedido já foi enviado. Enviar de novo para '+forn(p.forn).email+'?'))return;
@@ -2566,6 +2647,13 @@ document.addEventListener('click',e=>{
       const ex=ui.cd.itens.find(x=>x.mat===ms.value&&(x.tam||'')===tam&&x.valor===val);if(ex)ex.qtd+=qtd;else ui.cd.itens.push({mat:ms.value,qtd,valor:val,...(tam?{tam}:{})});
       ms.value='';q.value='';v.value='';ts.value='';const bu=document.getElementById('cdBusca');if(bu)bu.value='';break;}
     case 'cdDel':ui.cd.itens.splice(+el.dataset.i,1);break;
+    case 'pvAdd':{const ms=document.getElementById('cdMat'),q=document.querySelector('[data-k=cd_qtd]'),v=document.getElementById('cdVal'),ts=document.getElementById('cdTam');
+      const qtd=parseFloat(q.value),val=Math.round(parseFloat(v.value)*100)/100;if(!ms.value)return toast('Escolha o material.',true);if(!(qtd>0))return toast('Informe a quantidade.',true);if(!(val>0))return toast('Informe o valor unitário.',true);
+      const mm=db.materiais.find(x=>x.id===ms.value),tam=tamanhosDe(mm).length?ts.value:'';if(tamanhosDe(mm).length&&!tam)return toast('Escolha o tamanho.',true);
+      const tot=ui.pv.itens.reduce((s,x)=>s+x.qtd*x.valor,0)+qtd*val;if(usadoPV(ui.pv.forn)+tot>LIM_PV()+0.004)toast(`Atenção: com este item o pedido passa do limite semanal (disponível ${fmt(dispPV(ui.pv.forn))}).`,true);
+      const ex=ui.pv.itens.find(x=>x.mat===ms.value&&(x.tam||'')===tam&&x.valor===val);if(ex)ex.qtd+=qtd;else ui.pv.itens.push({mat:ms.value,qtd,valor:val,...(tam?{tam}:{})});
+      ms.value='';q.value='';v.value='';ts.value='';const bu=document.getElementById('cdBusca');if(bu)bu.value='';break;}
+    case 'pvDel':ui.pv.itens.splice(+el.dataset.i,1);break;
     case 'fluxoFS':return window.__fluxoFS();
     case 'fluxoFit':{const fr=document.getElementById('fluxoFrame');try{fr.contentDocument.getElementById('btnFit').click();el.textContent=el.textContent==='Tamanho real'?'Ajustar à tela':'Tamanho real';}catch(x){}return;}
     case 'fluxoPrint':{const fr=document.getElementById('fluxoFrame');try{fr.contentWindow.print();}catch(x){}return;}
@@ -2575,9 +2663,10 @@ document.addEventListener('click',e=>{
       if(!confirm(`Excluir o pedido ${p.numero} (${(PST[pst(p)]||['enviado'])[0]})? O link do fornecedor deixa de funcionar, os preços deste pedido saem do histórico e a requisição de origem volta para Compras pendentes. Esta ação não pode ser desfeita.`))return;
       db.pedidos=(db.pedidos||[]).filter(x=>x.id!==p.id);db.precos=(db.precos||[]).filter(e=>!(e.pedido===p.id||String(e.id).startsWith(p.id+'_')));
       db.requisicoes.forEach(r=>{if((p.reqIds||[]).includes(r.id)||r.pedidoId===p.id||(p.legado&&p.id==='r_'+r.id)){if(r.pedido&&(p.legado||r.pedido.numero===p.numero))delete r.pedido;if(r.status==='atendida'&&!r.leilaoId){r.status='aprovada';r.pedidoId=null;logReq(r,'Pedido '+p.numero+' excluído pelo administrador — volta para Compras pendentes','',usuarioComprador());}}});
-      ui={...ui,tab:'compraDireta',view:null,id:null};save();toast('Pedido '+p.numero+' excluído.');break;}
-    case 'pedAbrir':ui={...ui,mod:'leilao',tab:'compraDireta',view:'ped',id:el.dataset.id};window.scrollTo(0,0);break;
-    case 'pedAprovar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;if(!confirm(`Aprovar a compra ${p.numero} com os novos valores (total ${fmt(totalResp(p))})?`))return;return aprovarPedido(p);}
+      ui={...ui,tab:ehPV(p)?'pequenoValor':'compraDireta',view:null,id:null};save();toast('Pedido '+p.numero+' excluído.');break;}
+    case 'pedAbrir':ui={...ui,mod:'leilao',tab:ehPV(pedidoPorId(el.dataset.id))?'pequenoValor':'compraDireta',view:'ped',id:el.dataset.id};window.scrollTo(0,0);break;
+    case 'pedAprovar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;
+      if(ehPV(p)&&usadoPV(p.forn,p.ts,p.id)+totalResp(p)>(p.limitePV||LIM_PV())+0.004&&!confirm(`Atenção: com os novos valores o fornecedor passa do limite semanal de pequeno valor (${fmt(p.limitePV||LIM_PV())}). Aprovar mesmo assim?`))return;if(!confirm(`Aprovar a compra ${p.numero} com os novos valores (total ${fmt(totalResp(p))})?`))return;return aprovarPedido(p);}
     case 'pedDevolver':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;const c=prompt('Comentário para o fornecedor (o que precisa ajustar):','');if(c===null)return;if(!c.trim())return toast('Escreva o comentário para o fornecedor.',true);
       p.status='enviado';p.devolucao={obs:c.trim(),ts:Date.now(),por:usuarioComprador()};logPedReq(p,'Pedido '+p.numero+' devolvido ao fornecedor',c.trim());save();enviarPedidoEmail(p,'devolvido').then(v=>toast(v?'Pedido devolvido ao fornecedor por e-mail.':'Pedido devolvido, mas o e-mail não foi enviado.',!v));break;}
     case 'pedCancelar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p)return;const c=prompt('Motivo do cancelamento do pedido '+p.numero+':','');if(c===null)return;
@@ -2711,6 +2800,7 @@ document.addEventListener('change',e=>{
     let sp=e.target.nextElementSibling;if(!sp){sp=document.createElement('span');e.target.after(sp);}sp.className='small';sp.style.color='var(--ok)';sp.textContent=e.target.value.trim()?'✔ salvo':'';toast(e.target.value.trim()?'Código do produto salvo.':'Código removido.');return;}
   if(e.target.id==='fContrato'){const b=e.target.form.querySelector('.ctrf');if(b)b.style.display=e.target.checked?'':'none';return;}
   if(e.target.id==='pedForn'){ui.pedForn=e.target.value;render();return;}
+  if(e.target.id==='pvForn'){const v=e.target.value;if(ui.pv&&ui.pv.itens.length&&v!==ui.pv.forn&&!confirm('Trocar o fornecedor limpa os itens adicionados. Continuar?')){e.target.value=ui.pv.forn;return;}ui.pv={forn:v,itens:v===(ui.pv||{}).forn?ui.pv.itens:[]};render();return;}
   if(e.target.id==='cdForn'){const v=e.target.value;if(ui.cd&&ui.cd.itens.length&&v!==ui.cd.forn&&!confirm('Trocar o fornecedor limpa os itens adicionados. Continuar?')){e.target.value=ui.cd.forn;return;}ui.cd={forn:v,itens:v===(ui.cd||{}).forn?ui.cd.itens:[]};ui.cdBusca='';render();return;}
   if(e.target.id==='cdMat'){const vl=document.getElementById('cdVal');if(vl)vl.value='';atualizarCdTam();return;}
   if(e.target.id==='stEmp'){const o=e.target.selectedOptions[0],f=e.target.form;if(o&&o.value!==undefined&&f){if(o.value)f.matricula.value=o.value;if(o.dataset.nome)f.nome.value=o.dataset.nome;}return;}
@@ -2757,6 +2847,8 @@ document.addEventListener('submit',e=>{
   if(t==='respPedido')return responderPedido(form,fd,(e.submitter&&e.submitter.value)||'alterar');
   if(t==='pedido')return emitirPedido(form,fd);
   if(t==='compraDireta')return emitirCompraDireta(form,fd);
+  if(t==='pequenoValor')return emitirPequenoValor(form,fd);
+  if(t==='limitePV'){const v=Math.round(parseFloat(fd.get('limite'))*100)/100;if(!(v>0))return toast('Informe um limite válido.',true);db.config.pequenoValor={limite:v,por:usuarioComprador(),em:Date.now()};save();toast('Limite de pequeno valor: '+fmt(v)+' por fornecedor por semana.');return render();}
   if(t==='notif'){const url=g0('url');if(url&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return toast('Use a URL do app da Web do Google Apps Script (https://script.google.com/…/exec).',true);
     db.config.notif={url,chave:g0('chave'),extra:g0('extra'),ativo:!!fd.get('ativo'),por:usuarioComprador(),em:Date.now()};ui.novaChave=null;save();toast('Notificações por e-mail salvas.');return render();}
   if(t==='sstcfg'){db.config.sst={projectId:g0('projectId')||SST_PADRAO.projectId,apiKey:g0('apiKey')||SST_PADRAO.apiKey,doc:g0('doc')||SST_PADRAO.doc};save();toast('Integração com o SST salva.');return render();}
