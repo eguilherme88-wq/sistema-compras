@@ -281,6 +281,22 @@ header .tools{margin-left:auto}
 .copy b{font-weight:600;color:var(--ink)}
 .auth .copy{padding:16px 0 0}
 #print .copyp{margin-top:10px;padding-top:6px;border-top:1px solid #ccc;font-size:7.5pt;color:#666;text-align:center}
+.cal{width:100%;border-collapse:separate;border-spacing:0 6px}
+.cal th{text-align:center;font-size:11px}
+.cal td{text-align:center;padding:0;border:0}
+.cal .wk{cursor:default}
+.cal .wk td{background:var(--soft);height:48px;font-variant-numeric:tabular-nums}
+.cal .wk td:first-child{border-radius:8px 0 0 8px;width:150px;text-align:left;padding-left:10px}
+.cal .wk td:last-child{border-radius:0 8px 8px 0}
+.cal .wk.lib td{background:var(--okbg);color:var(--ok);font-weight:600}
+.cal .wk.atual td{box-shadow:inset 0 2px 0 var(--pri),inset 0 -2px 0 var(--pri)}
+.cal .wk.atual td:first-child{box-shadow:inset 2px 2px 0 var(--pri),inset 0 -2px 0 var(--pri)}
+.cal .wk.atual td:last-child{box-shadow:inset -2px 2px 0 var(--pri),inset 0 -2px 0 var(--pri)}
+.cal .fora{opacity:.4}
+.cal .hoje span{background:var(--pri);color:#fff;border-radius:50%;display:inline-grid;place-items:center;width:28px;height:28px}
+.cal .wk.pode{cursor:pointer}.cal .wk.pode:hover td{filter:brightness(.96)}
+.calbar{display:block;line-height:1.6;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:14px}
+.calbar.ok{background:var(--okbg);border:1.5px solid var(--ok)}.calbar.no{background:var(--warnbg);border:1.5px solid var(--warn)}.calbar.nd{background:var(--soft);border:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -332,6 +348,7 @@ function migrar(d){
   if(!d.requisicoes)d.requisicoes=[];
   if(!d.usuarios)d.usuarios=[];
   if(!d.funcionarios)d.funcionarios=[];
+  if(!d.calendario)d.calendario=[];
   const regras=[[/capacete|luva|botina|bota|[óo]culos|protetor|cinto|talabarte|m[áa]scara|respirador|avental|perneira|abafador|colete/i,'g-epi'],
     [/vergalh|arame|prego|tela|a[çc]o|ferro/i,'g-aco'],[/tubo|pvc|registro|conex|joelho|caixa d|torneira|hidr/i,'g-hid'],
     [/fio|cabo|disjuntor|tomada|interruptor|eletroduto|l[âa]mpada/i,'g-ele']];
@@ -390,6 +407,80 @@ function salvarCod(l,fid,i,cod){
 }
 const gruposLeilao=l=>l.gruposNomes&&l.gruposNomes.length?l.gruposNomes:[...new Set(l.itens.map(it=>itMat(it).grupoNome))];
 const gruposTags=l=>`<span class="gtags">${gruposLeilao(l).map(n=>`<span class="tag t-rascunho" style="text-transform:none">${esc(n)}</span>`).join('')}</span>`;
+// Tamanhos/numeração: definidos no cadastro do material; botinas e calçados recebem 34–46 por padrão
+const RX_CALCADO=/botin|\bbota\b|cal[cç]ad|sapato|t[eê]nis/i;
+function tamanhosDe(m){
+  const t=String(m&&m.tamanhos||'').trim();
+  if(t){const out=[];t.split(/[,;]+/).map(x=>x.trim()).filter(Boolean).forEach(x=>{const r=x.match(/^(\d+)\s*[-–a]\s*(\d+)$/);
+      if(r){let a=+r[1],b=+r[2];if(a>b)[a,b]=[b,a];for(let i=a;i<=b&&out.length<200;i++)out.push(String(i));}else out.push(x);});
+    return [...new Set(out)];}
+  return m&&RX_CALCADO.test(m.nome||'')?Array.from({length:13},(_,i)=>String(34+i)):[];
+}
+const semAcento=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const tamTag=x=>x&&x.tam?` <span class="tag t-aberto" style="text-transform:none">Tam. ${esc(x.tam)}</span>`:'';
+const gradeTxt=it=>it&&it.grade&&Object.keys(it.grade).length?'Tamanhos: '+Object.entries(it.grade).sort((a,b)=>(parseFloat(a[0])||0)-(parseFloat(b[0])||0)||a[0].localeCompare(b[0])).map(([t,q])=>`${t} (${fmtN(q)})`).join(' · '):'';
+function opcoesMatReq(grupos,q){
+  const qq=semAcento(q).trim();let n=0,unico=null;
+  const html='<option value="">Selecione…</option>'+db.grupos.filter(g=>grupos.includes(g.id)).map(g=>{
+    const ms=db.materiais.filter(m=>m.grupo===g.id&&(!qq||semAcento([m.nome,m.codigo,m.ca?'ca '+m.ca:'',m.fabricante,m.espec].join(' ')).includes(qq)));
+    n+=ms.length;if(ms.length)unico=ms[0].id;
+    return ms.length?`<optgroup label="${esc(g.nome)}">${ms.map(m=>`<option value="${m.id}">${esc(m.nome)} (${esc(m.unidade)})${m.ca?' – CA '+esc(m.ca):''}${tamanhosDe(m).length?' – com tamanho':''}</option>`).join('')}</optgroup>`:'';}).join('');
+  return {html,n,unico:n===1?unico:null};
+}
+function filtrarMatsReq(){
+  const d=ui.reqDraft,sel=document.getElementById('rqMat');if(!d||!sel)return;
+  const atual=sel.value,{html,n,unico}=opcoesMatReq(d.grupos||[],d.busca||'');sel.innerHTML=html;
+  if([...sel.options].some(o=>o.value===atual&&atual))sel.value=atual;else if(unico)sel.value=unico;
+  const c=document.getElementById('rqCount');if(c)c.textContent=`${n} ${n===1?'material':'materiais'}`;
+  atualizarTamReq();
+}
+function atualizarTamReq(){
+  const sel=document.getElementById('rqMat'),box=document.getElementById('rqTamBox'),ts=document.getElementById('rqTam');if(!sel||!box||!ts)return;
+  const m=db.materiais.find(x=>x.id===sel.value),t=m?tamanhosDe(m):[];
+  box.style.display=t.length?'':'none';const cur=ts.value;
+  ts.innerHTML='<option value="">Escolha…</option>'+t.map(x=>`<option value="${esc(x)}" ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+}
+/* ===================== Calendário de compras ===================== */
+// Semanas de segunda a domingo. Fora das semanas cadastradas, só requisições emergenciais podem ser enviadas.
+const isoDia=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;};
+const segunda=d=>{const x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return isoDia(x);};
+const somaDias=(iso,n)=>{const x=new Date(iso+'T12:00');x.setDate(x.getDate()+n);return isoDia(x);};
+const dm=iso=>iso.slice(8,10)+'/'+iso.slice(5,7);
+const calAtivo=()=>(db.calendario||[]).length>0;
+const semanaLib=iso=>(db.calendario||[]).some(c=>c.semana===iso);
+const compraLiberada=(d=new Date())=>!calAtivo()||semanaLib(segunda(d));
+const proximaSemana=()=>{const h=segunda(new Date());return (db.calendario||[]).map(c=>c.semana).filter(x=>x>h).sort()[0]||null;};
+function barraCalendario(){
+  if(!calAtivo())return `<div class="calbar nd">📅 Nenhuma semana de compras cadastrada: requisições podem ser enviadas a qualquer momento.${can('calendario')?' <button class="btn sm sec" data-act="tab" data-v="calendario">Cadastrar calendário</button>':''}</div>`;
+  const h=segunda(new Date()),px=proximaSemana();
+  return compraLiberada()?`<div class="calbar ok">✅ <b>Semana de compras aberta</b> — de ${dm(h)} a ${dm(somaDias(h,6))}. Requisições podem ser enviadas normalmente.</div>`
+    :`<div class="calbar no">⛔ <b>Fora do calendário de compras.</b> Só requisições com prioridade <b>Emergencial</b> podem ser enviadas agora. ${px?`Próxima semana de compras: <b>${dm(px)} a ${dm(somaDias(px,6))}</b>.`:'Não há próxima semana cadastrada.'} Outras requisições podem ser salvas como rascunho.</div>`;
+}
+function vCalendario(){
+  const pode=can('calendario'),hoje=new Date(),base=ui.calMes?new Date(ui.calMes+'-01T12:00'):new Date(hoje.getFullYear(),hoje.getMonth(),1,12);
+  const ano=base.getFullYear(),mes=base.getMonth(),nomeMes=(m=>m.charAt(0).toUpperCase()+m.slice(1))(base.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}));
+  const ini=segunda(new Date(ano,mes,1,12)),ultimoDia=isoDia(new Date(ano,mes+1,0,12)),hojeIso=isoDia(hoje),semHoje=segunda(hoje);
+  let linhas='';for(let w=ini;w<=ultimoDia;w=somaDias(w,7)){const lib=semanaLib(w),c=(db.calendario||[]).find(x=>x.semana===w);
+    linhas+=`<tr class="wk ${lib?'lib':''} ${w===semHoje?'atual':''} ${pode?'pode':''}" ${pode?`data-act="calSemana" data-v="${w}" title="${lib?'Clique para bloquear esta semana':'Clique para liberar esta semana'}"`:''}>
+      <td>${lib?'✅ Liberada':'<span class="muted">Fechada</span>'}${c&&c.obs?`<div class="small" style="font-weight:400">${esc(c.obs)}</div>`:''}</td>
+      ${[0,1,2,3,4,5,6].map(k=>{const d=somaDias(w,k),fora=+d.slice(5,7)!==mes+1;return `<td class="${fora?'fora':''} ${d===hojeIso?'hoje':''}"><span>${+d.slice(8,10)}</span></td>`;}).join('')}</tr>`;}
+  const prox=(db.calendario||[]).filter(c=>c.semana>=semHoje).sort((a,b)=>a.semana.localeCompare(b.semana));
+  const mesAnt=isoDia(new Date(ano,mes-1,1,12)).slice(0,7),mesProx=isoDia(new Date(ano,mes+1,1,12)).slice(0,7);
+  return `${barraCalendario()}
+  <div class="card"><div class="row"><button class="btn sm sec" data-act="calMes" data-v="${mesAnt}" aria-label="Mês anterior">‹</button>
+    <h2 style="margin:0;min-width:200px;text-align:center">${nomeMes}</h2><button class="btn sm sec" data-act="calMes" data-v="${mesProx}" aria-label="Próximo mês">›</button>
+    <button class="btn sm sec" data-act="calMes" data-v="">Hoje</button><span class="sp"></span><span class="small muted">${pode?'Clique numa semana para liberar ou bloquear.':'Somente consulta.'}</span></div>
+    <div class="tw"><table class="cal"><thead><tr><th style="text-align:left;padding-left:10px">Semana</th><th>Seg</th><th>Ter</th><th>Qua</th><th>Qui</th><th>Sex</th><th>Sáb</th><th>Dom</th></tr></thead><tbody>${linhas}</tbody></table></div>
+    <p class="small muted" style="margin-bottom:0">Nas semanas <b>liberadas</b> qualquer requisição pode ser enviada para aprovação. Nas demais, só requisições <b>emergenciais</b> (que seguem para o gestor). A semana vai de segunda a domingo.</p></div>
+  ${pode?`<div class="card"><h2>Liberar várias semanas</h2><div class="row">
+    <span>Liberar a</span><select data-k="calN" style="width:auto">${[['1','1ª'],['2','2ª'],['3','3ª'],['4','4ª'],['u','última']].map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select>
+    <span>semana de cada mês, pelos próximos</span><select data-k="calM" style="width:auto">${[3,6,12].map(n=>`<option value="${n}" ${n===12?'selected':''}>${n} meses</option>`).join('')}</select>
+    <input data-k="calObs" placeholder="Observação (opcional)" style="max-width:220px"><button class="btn" data-act="calGerar">Liberar</button></div>
+    <p class="small muted" style="margin-bottom:0">A 1ª semana do mês é a que começa na primeira segunda-feira do mês.</p></div>`:''}
+  <div class="card"><div class="row"><h2 class="sp" style="margin:0">Próximas semanas de compra (${prox.length})</h2>${pode&&(db.calendario||[]).some(c=>c.semana<semHoje)?'<button class="btn sm sec" data-act="calLimpar">Remover semanas passadas</button>':''}</div>
+    ${prox.length?`<div class="tw" style="margin-top:10px"><table><thead><tr><th>Semana</th><th>Observação</th><th>Cadastrada por</th><th></th></tr></thead><tbody>${prox.map(c=>`<tr><td><b>${dm(c.semana)} a ${dm(somaDias(c.semana,6))}/${somaDias(c.semana,6).slice(0,4)}</b>${c.semana===semHoje?' <span class="tag t-ativo">esta semana</span>':''}</td><td>${esc(c.obs||'—')}</td><td class="small">${esc(c.por||'')}</td><td class="num">${pode?`<button class="btn sm sec" data-act="calDel" data-v="${c.semana}">Remover</button>`:''}</td></tr>`).join('')}</tbody></table></div>`
+    :'<div class="empty">Nenhuma semana futura cadastrada.</div>'}</div>`;
+}
 const prazoTxt=it=>it.prazo?it.prazo+(it.prazo>1?' dias':' dia'):'a combinar';
 const itMat=it=>it.snap||{...mat(it.mat),grupoNome:grupo(mat(it.mat).grupo).nome};
 const forn=id=>db.fornecedores.find(f=>f.id===id)||{razao:'(fornecedor removido)',email:''};
@@ -421,7 +512,7 @@ function publicar(l){
 }
 function montarEmail(l,c){
   const f=forn(c.forn),link=linkPortal(c.token);
-  const itens=l.itens.map(it=>`  • ${itMat(it).nome}${itMat(it).ca?' — '+caTxt(itMat(it)):''} — ${fmtN(it.qtd)} ${itMat(it).unidade} — entrega em ${prazoTxt(it)}`).join('\n');
+  const itens=l.itens.map(it=>`  • ${itMat(it).nome}${itMat(it).ca?' — '+caTxt(itMat(it)):''} — ${fmtN(it.qtd)} ${itMat(it).unidade} — entrega em ${prazoTxt(it)}${gradeTxt(it)?' — '+gradeTxt(it):''}`).join('\n');
   const formato=l.formato==='aberto'
     ?'Inglês aberto: você verá o menor lance em tempo real e poderá cobri-lo com valores menores.'
     :`Fechado com ${l.totalRodadas} rodada(s): as propostas ficam lacradas até o fim de cada rodada.`;
@@ -475,7 +566,7 @@ const codigo=h=>h?h.slice(0,16).toUpperCase().match(/.{4}/g).join('-'):'';
 function assinar(l){
   if(l.assinaturas){if(!l.assinaturaComprador)assinarComprador(l);return;}
   const r=rodadaVisivel(l),ts=l.encerradoEm||Date.now(),venc={};
-  l.itens.forEach((it,i)=>{const b=ranking(l,i,r)[0];if(b)(venc[b.forn]=venc[b.forn]||[]).push({item:i,material:itMat(it).nome,ca:itMat(it).ca||'',qtd:it.qtd,prazoEntregaDias:it.prazo||null,codigoFornecedor:codF(l,b.forn,i)||null,valorUnit:b.valor,lance:b.id,lanceEm:b.ts});});
+  l.itens.forEach((it,i)=>{const b=ranking(l,i,r)[0];if(b)(venc[b.forn]=venc[b.forn]||[]).push({item:i,material:itMat(it).nome,ca:itMat(it).ca||'',qtd:it.qtd,grade:it.grade||null,prazoEntregaDias:it.prazo||null,codigoFornecedor:codF(l,b.forn,i)||null,valorUnit:b.valor,lance:b.id,lanceEm:b.ts});});
   l.assinaturas=Object.entries(venc).map(([fid,itens])=>{const f=forn(fid),total=+itens.reduce((s,x)=>s+x.qtd*x.valorUnit,0).toFixed(2);
     const conteudo=JSON.stringify({leilao:l.id,titulo:l.titulo,comprador:db.config.empresa,fornecedor:{razao:f.razao,cnpj:f.cnpj||'',email:f.email||''},itens,total,assinadoEm:ts});
     return {forn:fid,razao:f.razao,cnpj:f.cnpj||'',email:f.email||'',itens:itens.map(x=>x.item),total,ts,conteudo,hash:sha256(conteudo)};});
@@ -506,6 +597,7 @@ const PERMS=[
   ['Requisição de Compras','req.criar','Criar, editar e enviar as próprias requisições'],
   ['Requisição de Compras','req.verTodas','Ver requisições de todos os usuários'],
   ['Requisição de Compras','req.aprovar','Aprovar e reprovar requisições'],
+  ['Requisição de Compras','calendario','Cadastrar o calendário de compras (semanas liberadas)'],
   ['Leilão Reverso','leilao.ver','Ver leilões, resultados e compras pendentes'],
   ['Leilão Reverso','leilao.criar','Criar e publicar leilões (inclusive a partir de requisições)'],
   ['Leilão Reverso','leilao.encerrar','Encerrar leilões e rodadas'],
@@ -524,7 +616,7 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];const u=id&&db.usuarios.
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={calSemana:'calendario',calGerar:'calendario',calDel:'calendario',calLimpar:'calendario',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
@@ -620,7 +712,7 @@ function gerarLeilaoDeReqs(ids){
   rs.forEach(r=>{const dd=r.dataNec?Math.max(1,Math.ceil((new Date(r.dataNec+'T12:00')-Date.now())/86400000)):null;
     if(dd!=null)dias=Math.min(dias,dd);
     r.itens.forEach(x=>{const m=db.materiais.find(mm=>mm.id===x.mat);if(!m)return;grupos.add(m.grupo);
-      const e=itens[x.mat]=itens[x.mat]||{qtd:0,prazo:null};e.qtd+=x.qtd;if(dd!=null)e.prazo=e.prazo?Math.min(e.prazo,dd):dd;});});
+      const e=itens[x.mat]=itens[x.mat]||{qtd:0,prazo:null,grade:{}};e.qtd+=x.qtd;if(x.tam)e.grade[x.tam]=(e.grade[x.tam]||0)+x.qtd;if(dd!=null)e.prazo=e.prazo?Math.min(e.prazo,dd):dd;});});
   const obras=[...new Set(rs.map(r=>r.obra).filter(Boolean))];
   ui={...ui,mod:'leilao',tab:'leiloes',view:'novo',id:null,prefill:{reqIds:rs.map(r=>r.id),numeros:rs.map(r=>r.numero),
     titulo:(rs.length>1?'Requisições ':'Requisição ')+rs.map(r=>r.numero).join(', ')+(obras.length===1?' – '+obras[0]:''),
@@ -641,7 +733,7 @@ function imprimirReq(r){
     ${r.justificativa?`<tr><td>Justificativa</td><td>${esc(r.justificativa)}</td></tr>`:''}
     ${l?`<tr><td>Leilão</td><td>${esc(l.titulo)} (${l.status})</td></tr>`:''}</tbody></table>
   <h2>Itens</h2><table><thead><tr><th>#</th><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Valor estimado</th><th>Observação</th></tr></thead><tbody>
-    ${r.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td>${k+1}</td><td><b>${esc(m.nome)}</b><br><span style="color:#555">${esc(grupo(m.grupo).nome)}${m.ca?' · '+esc(caTxt(m)):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td>${esc(x.obs||'')}</td></tr>`;}).join('')}
+    ${r.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td>${k+1}</td><td><b>${esc(m.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}<br><span style="color:#555">${esc(grupo(m.grupo).nome)}${m.ca?' · '+esc(caTxt(m)):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td>${esc(x.obs||'')}</td></tr>`;}).join('')}
     <tr><td colspan="4" style="text-align:right"><b>Total estimado</b></td><td class="num"><b>${fmt(estimReq(r))}</b></td><td></td></tr></tbody></table>
   <h2>Histórico</h2><table><thead><tr><th>Data/hora</th><th>Ação</th><th>Por</th><th>Observação</th></tr></thead><tbody>${(r.log||[]).map(x=>`<tr><td>${new Date(x.ts).toLocaleString('pt-BR')}</td><td>${esc(x.acao)}</td><td>${esc(x.por)}</td><td>${esc(x.obs)}</td></tr>`).join('')}</tbody></table>
   <div class="sign"><div>${esc(r.solicitante)}<br>Solicitante</div><div>${ap?`Aprovado eletronicamente por ${esc(ap.por)}<br>em ${new Date(ap.ts).toLocaleString('pt-BR')}`:'Aprovação'}</div></div><div class="copyp">${COPY()}</div>`;
@@ -737,6 +829,7 @@ function render(){
   if(ui.instalar)app.insertAdjacentHTML('beforeend',modalInstalar());
   if(PWA.novaVersao)app.insertAdjacentHTML('beforeend','<div class="upd" role="status">Nova versão do app disponível. <button class="btn sm okb" data-act="atualizarApp">Atualizar</button></div>');
   document.querySelectorAll('[data-k]').forEach(el=>{if(keep[el.dataset.k]!=null)el.value=keep[el.dataset.k];if(el.dataset.k===act)el.focus();});
+  if(document.getElementById('rqMat')){const tk=keep.rq_tam;atualizarTamReq();const ts=document.getElementById('rqTam');if(ts&&tk)ts.value=tk;}
 }
 
 const ICON={
@@ -747,6 +840,7 @@ const ICON={
   fornecedores:'<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
   emails:'<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
   requisicoes:'<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="13" y2="15"/>',
+  calendario:'<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
   funcionarios:'<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2.5"/><line x1="13" y1="10" x2="18" y2="10"/><line x1="13" y1="14" x2="17" y2="14"/>',
   usuarios:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   home:'<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
@@ -897,9 +991,10 @@ function renderAdmin(){
   const marca=isReq?['requisicoes','Requisição de Compras','Solicitação e aprovação']:['leiloes','Leilão Reverso','Compras de Materiais'];
   const menu=isReq?`
     <div class="sec">Requisições</div>
-    ${it('requisicoes','Requisições',db.requisicoes.length||'','tab',ui.view!=='form'&&ui.reqFiltro!=='enviada')}
+    ${it('requisicoes','Requisições',db.requisicoes.length||'','tab',ui.tab==='requisicoes'&&ui.view!=='form'&&ui.reqFiltro!=='enviada')}
     ${can('req.criar')?it('novo','Nova requisição',null,'novaReq',ui.view==='form'&&!(ui.reqDraft&&ui.reqDraft.id)):''}
-    ${aprovaAlgo()?it('aprov','Aprovações',nEnv?nEnv+' pendente'+(nEnv>1?'s':''):'','reqAprov',ui.reqFiltro==='enviada'&&ui.view!=='form',nEnv>0):''}
+    ${aprovaAlgo()?it('aprov','Aprovações',nEnv?nEnv+' pendente'+(nEnv>1?'s':''):'','reqAprov',ui.tab==='requisicoes'&&ui.reqFiltro==='enviada'&&ui.view!=='form',nEnv>0):''}
+    ${it('calendario','Calendário de compras',compraLiberada()&&calAtivo()?'aberta':'','tab',ui.tab==='calendario',compraLiberada()&&calAtivo())}
     ${can('usuarios')||can('funcionarios')?'<div class="sec">Sistema</div>':''}
     ${can('funcionarios')?it('funcionarios','Funcionários',(db.funcionarios||[]).filter(f=>f.ativo&&!f.removidoSst).length||'','tab',ui.tab==='funcionarios'):''}
     ${can('usuarios')?it('usuarios','Usuários e acessos',db.usuarios.length,'tab',ui.tab==='usuarios'):''}`
@@ -926,8 +1021,8 @@ function renderAdmin(){
     <div class="sfoot"><div><span class="dot" style="background:${storageOK?'#2fbf71':'#e0a030'}"></span>${storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
-  const titulos={funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'E-mails enviados',config:'Configurações'};
-  let titulo=ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
+  const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'E-mails enviados',config:'Configurações'};
+  let titulo=ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
   if(isReq&&ui.view==='form'){titulo=ui.reqDraft&&ui.reqDraft.id?'Editar requisição':'Nova requisição';}
@@ -936,6 +1031,7 @@ function renderAdmin(){
   let body;
   if(ui.tab==='funcionarios'&&can('funcionarios'))body=vFuncionarios();
   else if(ui.tab==='usuarios'&&can('usuarios'))body=vUsuarios();
+  else if(isReq&&ui.tab==='calendario')body=vCalendario();
   else if(isReq)body=ui.view==='form'?vReqForm():(ui.view==='det'&&rq)?vReqDet(rq):vReqs();
   else if(ui.tab==='pendentes')body=(ui.view==='det'&&rq)?vReqDet(rq):vPendentes();
   else if(ui.tab==='materiais')body=vMateriais();
@@ -958,7 +1054,7 @@ function vPendentes(){
   const linha=(r,chk)=>`<tr>${chk?`<td><input type="checkbox" class="reqsel" value="${r.id}"></td>`:''}<td><b>${esc(r.numero)}</b><div class="small muted">${dataCurta(r.criadoEm)}</div></td>
     <td>${esc(r.solicitante)}<div class="small muted">${esc(r.setor||'')}</div></td><td>${esc(r.obra||'—')}</td>
     <td>${r.dataNec?dataBR(r.dataNec):'—'}${atrasada(r)?' <span class="tag t-encerrado">atrasada</span>':''}</td><td>${tagPrio(r.prioridade)}</td>
-    <td class="small">${r.itens.slice(0,3).map(x=>esc(mat(x.mat).nome)+' ('+fmtN(x.qtd)+')').join('<br>')}${r.itens.length>3?`<br><span class="muted">+${r.itens.length-3} item(ns)</span>`:''}</td>
+    <td class="small">${r.itens.slice(0,3).map(x=>esc(mat(x.mat).nome)+(x.tam?' tam. '+esc(x.tam):'')+' ('+fmtN(x.qtd)+')').join('<br>')}${r.itens.length>3?`<br><span class="muted">+${r.itens.length-3} item(ns)</span>`:''}</td>
     <td class="num">${fmt(estimReq(r))}</td><td class="num"><div class="row" style="justify-content:flex-end">${chk?`<button class="btn sm" data-act="reqLeilao" data-id="${r.id}">Gerar leilão</button>`:''}<button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></div></td></tr>`;
   return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Requisições aprovadas aguardando compra</h2><div class="small muted">Vindas do módulo Requisição de Compras. Selecione uma ou várias para montar um leilão — quantidades do mesmo material são somadas.</div></div>
     ${ap.length?'<button class="btn" data-act="reqLeilaoSel">Gerar leilão com as selecionadas</button>':''}</div>
@@ -1045,6 +1141,7 @@ function vMateriais(){
     <div><label>Código</label><input name="codigo" placeholder="MAT-005" value="${v('codigo')}"></div>
     <div><label>Descrição *</label><input name="nome" required placeholder="Ex.: Bloco cerâmico 9x19x29" value="${v('nome')}"></div>
     <div><label>Unidade *</label><input name="unidade" required placeholder="saco, m³, par, unidade" value="${v('unidade')}"></div>
+    <div><label>Tamanhos / numeração (opcional)</label><input name="tamanhos" value="${v('tamanhos')}" placeholder="Ex.: 34-46 ou P, M, G, GG" title="Separe por vírgula; use 34-46 para uma faixa. Botinas e calçados já usam 34 a 46 se ficar em branco."></div>
     <div class="ca-only"><label>Nº do CA (Certificado de Aprovação) *</label><input name="ca" inputmode="numeric" placeholder="Ex.: 12345" value="${v('ca')}"></div>
     <div class="ca-only"><label>Validade do CA</label><input name="caValidade" type="date" value="${v('caValidade')}"></div>
     <div class="ca-only"><label>Fabricante / marca de referência</label><input name="fabricante" value="${v('fabricante')}"></div>
@@ -1054,7 +1151,7 @@ function vMateriais(){
   <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="sp" style="margin:0">Materiais cadastrados (${db.materiais.length})</h2>
     <select id="filtroGrupo" style="max-width:300px"><option value="">Todos os grupos</option>${db.grupos.map(g=>`<option value="${g.id}" ${ui.filtroGrupo===g.id?'selected':''}>${esc(g.nome)}</option>`).join('')}</select></div>
   ${lista.length?`<div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Unidade</th><th>CA / Fabricante</th><th class="num">Último preço</th><th>Especificação</th><th></th></tr></thead><tbody>
-    ${lista.map(({g,ms})=>`<tr class="grp"><td colspan="7">${esc(g.nome)} <span class="muted" style="font-weight:400">· ${ms.length} item(ns)${g.ca?' · exige CA':''}</span></td></tr>`+ms.map(m=>`<tr style="${ed&&ed.id===m.id?'background:var(--hl)':''}"><td>${esc(m.codigo)}</td><td><b>${esc(m.nome)}</b></td><td>${esc(m.unidade)}</td>
+    ${lista.map(({g,ms})=>`<tr class="grp"><td colspan="7">${esc(g.nome)} <span class="muted" style="font-weight:400">· ${ms.length} item(ns)${g.ca?' · exige CA':''}</span></td></tr>`+ms.map(m=>`<tr style="${ed&&ed.id===m.id?'background:var(--hl)':''}"><td>${esc(m.codigo)}</td><td><b>${esc(m.nome)}</b>${tamanhosDe(m).length?`<div class="small muted">Tamanhos: ${esc(tamanhosDe(m).length>6?tamanhosDe(m)[0]+' a '+tamanhosDe(m).slice(-1)[0]:tamanhosDe(m).join(', '))}${m.tamanhos?'':' (padrão calçado)'}</div>`:''}</td><td>${esc(m.unidade)}</td>
       <td>${grupo(m.grupo).ca?(m.ca?caHtml(m):'<span class="tag t-encerrado">sem CA</span>'):'<span class="muted">—</span>'}${m.fabricante?`<div class="small muted">${esc(m.fabricante)}</div>`:''}</td>
       <td class="num">${(()=>{const u=ultimoPreco(m.id);return u?`<b>${fmt(u.valor)}</b><div class="small muted">${dataCurta(u.ts)} · ${historico(m.id).length} reg.</div>`:'<span class="muted small">sem histórico</span>';})()}</td>
       <td class="muted small">${esc(m.espec)}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm sec" data-act="hist" data-id="${m.id}">Histórico</button><button class="btn sm" data-act="editMat" data-id="${m.id}">Editar</button><button class="btn sm sec" data-act="delMat" data-id="${m.id}">Excluir</button></div></td></tr>`).join('')).join('')}
@@ -1109,7 +1206,7 @@ function vReqs(){
   const filtros=[['todas','Todas',reqsVisiveis().length],['enviada','Aguardando aprovação',cnt('enviada')],['aprovada','Aprovadas',cnt('aprovada')],['emLeilao','Em leilão',cnt('emLeilao')],['atendida','Atendidas',cnt('atendida')],['rascunho','Rascunhos',cnt('rascunho')],['outras','Reprovadas / canceladas',cnt('reprovada')+cnt('cancelada')]];
   const lista=reqsVisiveis().filter(r=>f==='todas'||(f==='outras'?['reprovada','cancelada'].includes(r.status):r.status===f)).sort((a,b)=>b.criadoEm-a.criadoEm);
   const aprov=reqsVisiveis().filter(r=>r.status==='aprovada');
-  return `<div class="card"><div class="row"><h2 class="sp" style="margin:0">${f==='enviada'?'Aprovações pendentes':'Requisições de compra'}</h2><button class="btn" data-act="novaReq">+ Nova requisição</button></div>
+  return `${barraCalendario()}<div class="card"><div class="row"><h2 class="sp" style="margin:0">${f==='enviada'?'Aprovações pendentes':'Requisições de compra'}</h2><button class="btn" data-act="novaReq">+ Nova requisição</button></div>
     <div class="kpi"><div>Aguardando aprovação<b>${cnt('enviada')}</b></div><div>Aprovadas (com o setor de compras)<b>${aprov.length}</b></div><div>Em leilão<b>${cnt('emLeilao')}</b></div><div>Atendidas<b>${cnt('atendida')}</b></div><div>Valor estimado pendente<b>${fmt(reqsVisiveis().filter(r=>['enviada','aprovada'].includes(r.status)).reduce((s,r)=>s+estimReq(r),0))}</b></div></div>
     <div class="fchips">${filtros.map(([k,t,n])=>`<button class="btn sm ${f===k?'':'sec'}" data-act="reqFiltro" data-v="${k}">${t}${n?` (${n})`:''}</button>`).join('')}</div>
     ${lista.length?`<div class="tw"><table><thead><tr><th></th><th>Nº</th><th>Solicitante / setor</th><th>Obra / local</th><th>Necessário até</th><th>Prioridade</th><th class="num">Itens</th><th class="num">Valor estimado</th><th>Status</th><th></th></tr></thead><tbody>
@@ -1123,9 +1220,10 @@ function vReqs(){
 
 function vReqForm(){
   const d=ui.reqDraft||(ui.reqDraft={id:null,itens:[]});const r=(d.id&&db.requisicoes.find(x=>x.id===d.id))||{};
+  if(!d.grupos)d.grupos=r.grupos||[...new Set(d.itens.map(x=>mat(x.mat).grupo))];
   const v=k=>esc(r[k]||'');
   const total=d.itens.reduce((s,x)=>s+estimItem(x),0);
-  return `<div class="card"><div class="row"><h2 class="sp">${d.id?'Editar requisição '+esc(r.numero):'Nova requisição de compra'}</h2><button class="btn sec sm" data-act="voltarReq">Voltar</button></div>
+  return `${barraCalendario()}<div class="card"><div class="row"><h2 class="sp">${d.id?'Editar requisição '+esc(r.numero):'Nova requisição de compra'}</h2><button class="btn sec sm" data-act="voltarReq">Voltar</button></div>
   <form data-form="req"><div class="grid">
     ${(()=>{const at=funcAtivos(),me=usuarioAtual()||{},meF=me.funcId&&funcPorId(me.funcId);
       if(!at.length)return `<div><label>Solicitante *</label><input name="solicitante" data-k="rq_sol" required value="${r.solicitante?v('solicitante'):esc(me.nome||'')}" placeholder="Nome de quem pede"></div>`;
@@ -1136,15 +1234,21 @@ function vReqForm(){
     <div><label>Necessário até *</label><input type="date" name="dataNec" data-k="rq_data" required value="${v('dataNec')}"></div>
     <div><label>Prioridade</label><select name="prioridade" data-k="rq_prio">${Object.entries(PRIO).map(([k,[t]])=>`<option value="${k}" ${(r.prioridade||'normal')===k?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="full"><label>Justificativa</label><textarea name="justificativa" data-k="rq_just" rows="2" placeholder="Para que o material será usado">${v('justificativa')}</textarea></div></div>
+  <h3>Categorias da requisição *</h3><p class="small muted" style="margin-top:0">Marque as categorias do que você precisa. Só os materiais delas aparecem para escolha.</p>
+  <div class="gchips">${db.grupos.map(g=>{const n=db.materiais.filter(m=>m.grupo===g.id).length;if(!n)return '';
+    return `<label class="gchip"><input type="checkbox" class="rqgrp" value="${g.id}" ${(d.grupos||[]).includes(g.id)?'checked':''}> ${esc(g.nome)} <small>${n} ${n>1?'materiais':'material'}</small></label>`;}).join('')}</div>
   <h3>Itens solicitados</h3>
   ${d.itens.length?`<div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Estimado</th><th>Observação</th><th></th></tr></thead><tbody>
-    ${d.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'<span class="muted small">sem histórico</span>'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td><td class="num"><button type="button" class="btn sm sec" data-act="reqDelItem" data-i="${k}">Remover</button></td></tr>`;}).join('')}
+    ${d.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'<span class="muted small">sem histórico</span>'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td><td class="num"><button type="button" class="btn sm sec" data-act="reqDelItem" data-i="${k}">Remover</button></td></tr>`;}).join('')}
     <tr><td colspan="3" style="text-align:right"><b>Total estimado</b></td><td class="num"><b>${fmt(total)}</b></td><td colspan="2"></td></tr></tbody></table></div>`:'<div class="empty" style="padding:10px">Nenhum item adicionado.</div>'}
-  <div class="grid" style="grid-template-columns:minmax(240px,2fr) minmax(110px,.7fr) minmax(160px,1.3fr) auto;align-items:end;margin-top:10px;background:var(--soft);padding:12px;border-radius:8px">
-    <div><label>Material</label><select data-k="rq_mat"><option value="">Selecione…</option>${db.grupos.map(g=>{const ms=db.materiais.filter(m=>m.grupo===g.id);return ms.length?`<optgroup label="${esc(g.nome)}">${ms.map(m=>`<option value="${m.id}">${esc(m.nome)} (${esc(m.unidade)})${m.ca?' – CA '+esc(m.ca):''}</option>`).join('')}</optgroup>`:'';}).join('')}</select></div>
+  ${(d.grupos||[]).length?(()=>{const o=opcoesMatReq(d.grupos,d.busca||'');return `<div class="grid" style="grid-template-columns:minmax(240px,2.2fr) minmax(100px,.6fr) minmax(100px,.6fr) minmax(150px,1.2fr) auto;align-items:end;margin-top:10px;background:var(--soft);padding:12px;border-radius:8px">
+    <div class="full"><label>🔎 Pesquisar material</label><input type="search" data-k="rq_busca" value="${esc(d.busca||'')}" placeholder="Digite parte do nome, código ou CA (ex.: botina, luva, CA 654)" autocomplete="off"></div>
+    <div><label>Material <span class="small muted" id="rqCount" style="font-weight:400">${o.n} ${o.n===1?'material':'materiais'}</span></label><select data-k="rq_mat" id="rqMat">${o.html}</select></div>
+    <div id="rqTamBox" style="display:none"><label>Tamanho *</label><select data-k="rq_tam" id="rqTam"></select></div>
     <div><label>Quantidade</label><input data-k="rq_qtd" type="number" min="0" step="any"></div>
-    <div><label>Observação do item</label><input data-k="rq_obs" placeholder="Ex.: tamanho 42, cor branca"></div>
-    <div><button type="button" class="btn" data-act="reqAddItem">+ Adicionar item</button></div></div>
+    <div><label>Observação do item</label><input data-k="rq_obs" placeholder="Ex.: cor branca"></div>
+    <div><button type="button" class="btn" data-act="reqAddItem">+ Adicionar item</button></div></div>`;})()
+  :'<div class="note" style="margin-top:10px">Escolha ao menos uma categoria acima para listar os materiais.</div>'}
   <div class="row" style="margin-top:16px"><button class="btn sec" name="acao" value="rascunho">Salvar rascunho</button><button class="btn" name="acao" value="enviar">Enviar para aprovação</button></div>
   </form></div>`;
 }
@@ -1168,7 +1272,7 @@ function vReqDet(r){
   <div class="card"><h2>Itens</h2><div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Estimado</th><th>Observação</th>${enc?'<th>Vencedor</th><th class="num">Valor unit.</th><th class="num">Total</th>':''}</tr></thead><tbody>
     ${r.itens.map(x=>{const m=mat(x.mat),u=ultimoPreco(x.mat);let res='';
       if(enc){const i=l.itens.findIndex(it=>it.mat===x.mat),b=i>=0?ranking(l,i,r0)[0]:null;res=b?`<td class="lead">${esc(forn(b.forn).razao)}</td><td class="num">${fmt(b.valor)}</td><td class="num">${fmt(b.valor*x.qtd)}</td>`:'<td class="lose">sem lance</td><td></td><td></td>';}
-      return `<tr><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td>${res}</tr>`;}).join('')}
+      return `<tr><td><b>${esc(m.nome)}</b>${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td>${res}</tr>`;}).join('')}
   </tbody></table></div></div>
   <div class="card"><h2>Histórico</h2><ul class="tl">${(r.log||[]).slice().reverse().map(x=>`<li><b>${esc(x.acao)}</b>${x.por?' · '+esc(x.por):''} <span class="muted small">${new Date(x.ts).toLocaleString('pt-BR')}</span>${x.obs?`<div class="small muted">${esc(x.obs)}</div>`:''}</li>`).join('')}</ul></div>`;
 }
@@ -1197,7 +1301,7 @@ function vNovo(){
   <tr class="semgrupo" style="${pf?'display:none':''}"><td colspan="6" class="empty">Selecione ao menos um grupo acima para ver os materiais.</td></tr>
   ${db.grupos.map(g=>{const ms=db.materiais.filter(m=>m.grupo===g.id);if(!ms.length)return '';
     const vis=pf&&pf.grupos.includes(g.id)?'':'display:none';
-    return `<tr class="grp" data-gr="${g.id}" style="${vis}"><td><input type="checkbox" class="grpchk" data-g="${g.id}" title="Selecionar o grupo todo"></td><td colspan="5">${esc(g.nome)} <span class="muted" style="font-weight:400">(${ms.length})</span></td></tr>`+ms.map(m=>`<tr data-gr="${g.id}" style="${vis}"><td><input type="checkbox" name="sel_${m.id}" data-g="${g.id}" ${pf&&pf.itens[m.id]?'checked':''}></td><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(m.codigo)}${m.fabricante?' · '+esc(m.fabricante):''}</div></td><td>${esc(m.unidade)}</td>
+    return `<tr class="grp" data-gr="${g.id}" style="${vis}"><td><input type="checkbox" class="grpchk" data-g="${g.id}" title="Selecionar o grupo todo"></td><td colspan="5">${esc(g.nome)} <span class="muted" style="font-weight:400">(${ms.length})</span></td></tr>`+ms.map(m=>`<tr data-gr="${g.id}" style="${vis}"><td><input type="checkbox" name="sel_${m.id}" data-g="${g.id}" ${pf&&pf.itens[m.id]?'checked':''}></td><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(m.codigo)}${m.fabricante?' · '+esc(m.fabricante):''}</div>${pf&&pf.itens[m.id]&&gradeTxt(pf.itens[m.id])?`<div class="small" style="color:var(--ok)"><b>${esc(gradeTxt(pf.itens[m.id]))}</b></div>`:''}</td><td>${esc(m.unidade)}</td>
     <td><input name="qtd_${m.id}" type="number" min="0" step="any" value="${pf&&pf.itens[m.id]?pf.itens[m.id].qtd:100}" style="max-width:120px"></td><td>${(()=>{const u=ultimoPreco(m.id);return `<input name="teto_${m.id}" type="number" min="0" step="0.01" placeholder="R$" style="max-width:150px" value="${u?u.valor.toFixed(2):''}">${u?`<div class="teto-hint">último preço: ${fmt(u.valor)} em ${dataCurta(u.ts)}</div>`:'<div class="teto-hint">sem histórico</div>'}`;})()}</td><td><input name="prazo_${m.id}" type="number" min="1" placeholder="padrão" value="${pf&&pf.itens[m.id]&&pf.itens[m.id].prazo?pf.itens[m.id].prazo:''}" style="max-width:100px" title="Deixe em branco para usar o prazo padrão"></td></tr>`).join('');}).join('')}
   </tbody></table></div>
   <h3>Fornecedores convidados</h3>
@@ -1233,7 +1337,7 @@ function vDetalhe(l){
   </div>`;
   if(l.status!=='rascunho')h+=`<div class="card"><h2>Valor total por fornecedor</h2>${graficoFornecedores(l)}</div>`;
   l.itens.forEach((it,i)=>{const m=itMat(it),rk=ranking(l,i,r);
-    h+=`<div class="card"><div class="row"><div class="sp"><b>${esc(m.nome)}</b> ${caHtml(m)} <span class="muted">· ${fmtN(it.qtd)} ${esc(m.unidade)}</span><div class="small muted">${esc(m.grupoNome)}</div></div><span class="small muted">Entrega: <b>${prazoTxt(it)}</b> · Preço teto: ${it.teto>0?fmt(it.teto):'não definido'}</span></div>
+    h+=`<div class="card"><div class="row"><div class="sp"><b>${esc(m.nome)}</b> ${caHtml(m)} <span class="muted">· ${fmtN(it.qtd)} ${esc(m.unidade)}</span><div class="small muted">${esc(m.grupoNome)}${gradeTxt(it)?' · <b>'+esc(gradeTxt(it))+'</b>':''}</div></div><span class="small muted">Entrega: <b>${prazoTxt(it)}</b> · Preço teto: ${it.teto>0?fmt(it.teto):'não definido'}</span></div>
     ${rk.length?`<div class="tw"><table style="margin-top:8px"><thead><tr><th>Posição</th><th>Fornecedor</th><th class="num">Valor unitário</th><th class="num">Total do item</th><th>Último lance</th></tr></thead><tbody>
       ${rk.map((b,p)=>`<tr><td class="${p===0?'lead':''}">${p+1}º${p===0&&l.status==='encerrado'?' · vencedor':''}</td><td>${esc(forn(b.forn).razao)}${codF(l,b.forn,i)?`<div class="small muted">Cód. do fornecedor: <b>${esc(codF(l,b.forn,i))}</b></div>`:''}</td><td class="num">${fmt(b.valor)}</td><td class="num">${fmt(b.valor*it.qtd)}</td><td class="small muted">${hora(b.ts)}${l.formato==='fechado'?' · rodada '+b.rodada:''}</td></tr>`).join('')}
     </tbody></table></div>`:`<div class="empty">${l.formato==='fechado'&&l.status==='ativo'?'Nenhuma proposta revelada ainda.':'Nenhum lance.'}</div>`}</div>`;});
@@ -1265,7 +1369,7 @@ function gerarPDF(l,fornId){
   const linhas=l.itens.map((it,i)=>{const m=itMat(it),b=ranking(l,i,r)[0];
     if(b){adj[b.forn]=adj[b.forn]||{itens:0,total:0};adj[b.forn].itens++;adj[b.forn].total+=b.valor*it.qtd;}
     const eco=b&&it.teto>0&&!oculto(b)?(it.teto-b.valor)*it.qtd:null,meu=sup&&b&&b.forn===fornId;
-    return `<tr style="${meu?'background:#eef8f1':''}"><td>${i+1}</td><td><b>${esc(m.nome)}</b><br><span style="color:#555">${esc(m.grupoNome)}${m.codigo?' · '+esc(m.codigo):''}${m.ca?' · '+esc(caTxt(m)):''}${m.fabricante?' · '+esc(m.fabricante):''}</span></td>
+    return `<tr style="${meu?'background:#eef8f1':''}"><td>${i+1}</td><td><b>${esc(m.nome)}</b><br>${gradeTxt(it)?`<span style="color:#14632f">${esc(gradeTxt(it))}</span><br>`:''}<span style="color:#555">${esc(m.grupoNome)}${m.codigo?' · '+esc(m.codigo):''}${m.ca?' · '+esc(caTxt(m)):''}${m.fabricante?' · '+esc(m.fabricante):''}</span></td>
       <td class="num">${fmtN(it.qtd)} ${esc(m.unidade)}</td><td>${prazoTxt(it)}</td><td class="num">${it.teto>0?fmt(it.teto):'—'}</td>
       <td class="${b?'win':''}">${b?esc(nome(b.forn))+(meu?' (você)':''):'Deserto (sem lances)'}${b&&codF(l,b.forn,i)&&(!sup||meu)?`<br><span style="color:#555;font-weight:400">Cód.: ${esc(codF(l,b.forn,i))}</span>`:''}</td><td class="num">${b?val(b,b.valor):'—'}</td><td class="num">${b?val(b,b.valor*it.qtd):'—'}</td><td class="num">${eco!=null?fmt(eco):'—'}</td></tr>`;}).join('');
   const fornRows=l.convidados.filter(c=>!sup||c.forn===fornId).map(c=>{const f=forn(c.forn),a=adj[c.forn],q=l.lances.filter(b=>b.forn===c.forn).length;
@@ -1366,7 +1470,7 @@ function renderPortal(token){
       ?(meuCod?`<div class="small" style="margin-top:4px">Seu código: <b>${esc(meuCod)}</b></div>`:'')
       :`<div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-k="cod_${l.id}_${i}" data-cod="${i}" data-t="${esc(token)}" maxlength="40" placeholder="Seu código do produto (opcional)" value="${esc(meuCod||sugest||'')}" style="max-width:230px;padding:4px 8px;font-size:12.5px">
         ${meuCod?'<span class="small" style="color:var(--ok)">✔ salvo</span>':sugest?'<span class="small muted">sugerido do último leilão — salvo ao dar lance</span>':''}</div>`;
-    return `<tr><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(m.grupoNome)}${m.fabricante?' · Ref.: '+esc(m.fabricante):''}${m.espec?' · '+esc(m.espec):''}</div>${codHtml}</td><td class="num">${fmtN(it.qtd)} ${esc(m.unidade)}</td><td><b>${prazoTxt(it)}</b></td><td class="num">${it.teto>0?fmt(it.teto):'—'}</td>
+    return `<tr><td><b>${esc(m.nome)}</b> ${caHtml(m)}<div class="small muted">${esc(m.grupoNome)}${m.fabricante?' · Ref.: '+esc(m.fabricante):''}${m.espec?' · '+esc(m.espec):''}</div>${gradeTxt(it)?`<div class="small"><b>${esc(gradeTxt(it))}</b></div>`:''}${codHtml}</td><td class="num">${fmtN(it.qtd)} ${esc(m.unidade)}</td><td><b>${prazoTxt(it)}</b></td><td class="num">${it.teto>0?fmt(it.teto):'—'}</td>
       <td class="num">${info}</td><td>${posTxt}</td><td class="num">${meuTxt}</td><td>${bid}</td></tr>`;
   }).join('');
 
@@ -1454,23 +1558,40 @@ document.addEventListener('click',e=>{
     case 'funcLote':{const ids=[...document.querySelectorAll('.funcsel:checked')].map(c=>c.value);if(!ids.length)return toast('Marque os funcionários na lista.',true);
       const v=el.dataset.v==='1';ids.forEach(id=>{const f=funcPorId(id);if(f)f.ativo=v;});save();toast(`${ids.length} funcionário(s) ${v?'ativado(s)':'inativado(s)'}.`);break;}
     case 'sstPadrao':db.config.sst={...SST_PADRAO};save();toast('Configuração do SST restaurada.');break;
+    case 'calMes':ui.calMes=el.dataset.v||null;break;
+    case 'calSemana':{const w=el.dataset.v;db.calendario=db.calendario||[];
+      if(semanaLib(w)){db.calendario=db.calendario.filter(c=>c.semana!==w);toast(`Semana ${dm(w)} a ${dm(somaDias(w,6))} bloqueada.`);}
+      else{db.calendario.push({id:uid(),semana:w,obs:'',por:usuarioComprador(),em:Date.now()});toast(`Semana ${dm(w)} a ${dm(somaDias(w,6))} liberada para compras.`);}
+      save();break;}
+    case 'calDel':db.calendario=(db.calendario||[]).filter(c=>c.semana!==el.dataset.v);save();toast('Semana removida do calendário.');break;
+    case 'calLimpar':{const h=segunda(new Date());db.calendario=(db.calendario||[]).filter(c=>c.semana>=h);save();toast('Semanas passadas removidas.');break;}
+    case 'calGerar':{const n=document.querySelector('[data-k=calN]').value,meses=+document.querySelector('[data-k=calM]').value,obs=document.querySelector('[data-k=calObs]').value.trim();
+      db.calendario=db.calendario||[];let novas=0;const h=new Date();
+      for(let k=0;k<meses;k++){const a=h.getFullYear(),m=h.getMonth()+k;const segs=[];
+        for(let d=1;d<=new Date(a,m+1,0).getDate();d++){const x=new Date(a,m,d,12);if(x.getDay()===1)segs.push(isoDia(x));}
+        const w=n==='u'?segs[segs.length-1]:segs[+n-1];
+        if(w&&w>=segunda(h)&&!semanaLib(w)){db.calendario.push({id:uid(),semana:w,obs,por:usuarioComprador(),em:Date.now()});novas++;}}
+      save();toast(novas?`${novas} semana(s) liberada(s).`:'Essas semanas já estavam liberadas.');break;}
     case 'inicio':ui={mod:null,tab:'leiloes',view:null,id:null};window.scrollTo(0,0);break;
     case 'modulo':ui={mod:el.dataset.v,tab:el.dataset.tab||(el.dataset.v==='req'?'requisicoes':(db.requisicoes.some(r=>r.status==='aprovada')?'pendentes':'leiloes')),view:null,id:null,reqFiltro:null};window.scrollTo(0,0);break;
     case 'abrirLeilao':ui={...ui,tab:'leiloes',view:'det',id:el.dataset.id};window.scrollTo(0,0);break;
     case 'reqAddItem':{const ms=document.querySelector('[data-k=rq_mat]'),q=document.querySelector('[data-k=rq_qtd]'),o=document.querySelector('[data-k=rq_obs]');
       const qtd=parseFloat(q.value);if(!ms.value)return toast('Escolha o material.',true);if(!(qtd>0))return toast('Informe a quantidade.',true);
-      const ex=ui.reqDraft.itens.find(x=>x.mat===ms.value);
+      const mm=db.materiais.find(x=>x.id===ms.value),tams=tamanhosDe(mm),tsel=document.querySelector('[data-k=rq_tam]'),tam=tams.length&&tsel?tsel.value:'';
+      if(tams.length&&!tam)return toast('Escolha o tamanho de '+mm.nome+'.',true);
+      const ex=ui.reqDraft.itens.find(x=>x.mat===ms.value&&(x.tam||'')===tam);
       if(ex){ex.qtd+=qtd;if(o.value.trim())ex.obs=[ex.obs,o.value.trim()].filter(Boolean).join('; ');toast('Quantidade somada ao item já existente.');}
-      else ui.reqDraft.itens.push({mat:ms.value,qtd,obs:o.value.trim()});
-      ms.value='';q.value='';o.value='';break;}
+      else ui.reqDraft.itens.push({mat:ms.value,qtd,obs:o.value.trim(),...(tam?{tam}:{})});
+      ms.value='';q.value='';o.value='';if(tsel)tsel.value='';break;}
     case 'reqDelItem':ui.reqDraft.itens.splice(+el.dataset.i,1);break;
     case 'reqLeilaoSel':return gerarLeilaoDeReqs([...document.querySelectorAll('.reqsel:checked')].map(c=>c.value));
     case 'editReq':case 'reqEnviar':case 'reqAprovar':case 'reqReprovar':case 'reqCancelar':case 'reqReabrir':case 'reqExcluir':case 'reqLeilao':case 'reqPrint':{
       const r=db.requisicoes.find(x=>x.id===el.dataset.id);if(!r)break;
       if(['editReq','reqEnviar','reqExcluir','reqReabrir'].includes(a)&&!ehDono(r)&&!can('req.verTodas'))return toast('Só o autor da requisição pode alterá-la.',true);
-      if(a==='editReq'){ui={...ui,tab:'requisicoes',view:'form',reqDraft:{id:r.id,itens:r.itens.map(x=>({...x}))}};break;}
+      if(a==='editReq'){ui={...ui,tab:'requisicoes',view:'form',reqDraft:{id:r.id,itens:r.itens.map(x=>({...x})),grupos:r.grupos||[...new Set(r.itens.map(x=>mat(x.mat).grupo))]}};break;}
       if(a==='reqPrint')return imprimirReq(r);
       if(a==='reqLeilao')return gerarLeilaoDeReqs([r.id]);
+      if(a==='reqEnviar'&&!compraLiberada()&&r.prioridade!=='emergencial')return toast('Fora do calendário de compras: só requisições emergenciais podem ser enviadas agora.'+(proximaSemana()?' Próxima semana de compras: '+dm(proximaSemana())+' a '+dm(somaDias(proximaSemana(),6))+'.':'')+' Salve como rascunho ou marque como Emergencial.',true);
       if(a==='reqEnviar'){r.status='enviada';logReq(r,r.prioridade==='emergencial'?'Enviada ao gestor (emergencial)':'Enviada para aprovação','',r.solicitante);toast(r.prioridade==='emergencial'?'Requisição emergencial enviada ao gestor para aprovação.':'Requisição enviada para aprovação.');}
       if((a==='reqAprovar'||a==='reqReprovar')&&!podeAprovar(r))return toast(r.prioridade==='emergencial'?'Requisição emergencial: somente o gestor pode aprovar ou reprovar.':'Seu perfil não pode aprovar requisições.',true);
       if(a==='reqAprovar'){const c=prompt('Comentário da aprovação (opcional):','');if(c===null)return;r.status='aprovada';logReq(r,r.prioridade==='emergencial'?'Aprovada pelo gestor':'Aprovada',c,usuarioComprador());toast('Requisição aprovada e encaminhada ao setor de compras.');}
@@ -1522,7 +1643,8 @@ document.addEventListener('click',e=>{
   render();
 });
 
-document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k==='funcQ'){ui.funcQ=e.target.value;render();}});
+document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k==='funcQ'){ui.funcQ=e.target.value;render();}
+  if(e.target.dataset&&e.target.dataset.k==='rq_busca'&&ui.reqDraft){ui.reqDraft.busca=e.target.value;filtrarMatsReq();}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.instalar){ui.instalar=false;render();return;}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('.bidbox input')){e.preventDefault();e.target.parentElement.querySelector('button').click();}
@@ -1535,6 +1657,11 @@ document.addEventListener('change',e=>{
     salvarCod(l,l.convidados.find(c=>c.token===t).forn,+e.target.dataset.cod,e.target.value);save();
     let sp=e.target.nextElementSibling;if(!sp){sp=document.createElement('span');e.target.after(sp);}sp.className='small';sp.style.color='var(--ok)';sp.textContent=e.target.value.trim()?'✔ salvo':'';toast(e.target.value.trim()?'Código do produto salvo.':'Código removido.');return;}
   if(e.target.id==='filtroGrupo'){ui.filtroGrupo=e.target.value;render();}
+  if(e.target.classList.contains('rqgrp')&&ui.reqDraft){const d=ui.reqDraft,gid=e.target.value;d.grupos=d.grupos||[];
+    if(e.target.checked){if(!d.grupos.includes(gid))d.grupos.push(gid);}
+    else{if(d.itens.some(x=>mat(x.mat).grupo===gid)){e.target.checked=true;return toast('Remova os itens desta categoria antes de desmarcá-la.',true);}d.grupos=d.grupos.filter(x=>x!==gid);}
+    render();return;}
+  if(e.target.id==='rqMat'){atualizarTamReq();return;}
   if(e.target.classList.contains('mxchk')){if(!can('usuarios'))return;db=load();mtz()[e.target.dataset.pf][e.target.dataset.perm]=e.target.checked;save();toast('Matriz de acesso atualizada.');render();return;}
   if(e.target.dataset&&e.target.dataset.k==='u_func'){const o=e.target.selectedOptions[0],fm=e.target.form;if(o&&o.value&&fm){if(!fm.nome.value)fm.nome.value=o.dataset.nome;if(!fm.email.value&&o.dataset.email)fm.email.value=o.dataset.email;}}
   if(e.target.dataset&&e.target.dataset.k==='rq_func'){const o=e.target.selectedOptions[0],st=document.querySelector('[data-k=rq_setor]');if(o&&st&&o.dataset.setor)st.value=o.dataset.setor;}
@@ -1588,9 +1715,10 @@ document.addEventListener('submit',e=>{
   const g=k=>(fd.get(k)||'').toString().trim();
   if(t==='req'){const d=ui.reqDraft;if(!d||!d.itens.length)return toast('Adicione ao menos um item à requisição.',true);
     let r=d.id&&db.requisicoes.find(x=>x.id===d.id);
+    if(e.submitter&&e.submitter.value==='enviar'&&!compraLiberada()&&g('prioridade')!=='emergencial')return toast('Fora do calendário de compras: só requisições emergenciais podem ser enviadas agora.'+(proximaSemana()?' Próxima semana de compras: '+dm(proximaSemana())+' a '+dm(somaDias(proximaSemana(),6))+'.':'')+' Salve como rascunho ou marque como Emergencial.',true);
     let solic=g('solicitante'),funcId=null;
     if(fd.has('funcId')){const f=funcPorId(g('funcId'));if(!f||!f.ativo)return toast('Escolha um funcionário ativo como solicitante.',true);solic=f.nome;funcId=f.id;}
-    const o={solicitante:solic,funcId,setor:g('setor'),obra:g('obra'),dataNec:g('dataNec'),prioridade:g('prioridade')||'normal',justificativa:g('justificativa'),itens:d.itens.map(x=>({...x}))};
+    const o={grupos:(ui.reqDraft.grupos||[]).slice(),solicitante:solic,funcId,setor:g('setor'),obra:g('obra'),dataNec:g('dataNec'),prioridade:g('prioridade')||'normal',justificativa:g('justificativa'),itens:d.itens.map(x=>({...x}))};
     if(!r){db.seqReq=(db.seqReq||0)+1;r={id:uid(),numero:'REQ-'+String(db.seqReq).padStart(4,'0'),status:'rascunho',criadoEm:Date.now(),criadoPor:(usuarioAtual()||{}).id,log:[]};db.requisicoes.unshift(r);logReq(r,'Criada','',o.solicitante);}
     else logReq(r,'Editada','',o.solicitante);
     Object.assign(r,o);
@@ -1603,7 +1731,7 @@ document.addEventListener('submit',e=>{
     if(x){Object.assign(x,o);ui.editGrupo=null;toast('Grupo atualizado.');}else{db.grupos.push({id:'g-'+uid(),...o});toast('Grupo criado.');}save();}
   else if(t==='material'){const gr=db.grupos.find(y=>y.id===g('grupo'));if(!gr)return toast('Selecione o grupo do material.',true);
     if(gr.ca&&!g('ca'))return toast('Informe o número do CA: o grupo “'+gr.nome+'” exige Certificado de Aprovação.',true);
-    const o={grupo:gr.id,codigo:g('codigo'),nome:g('nome'),unidade:g('unidade'),espec:g('espec'),ca:gr.ca?g('ca'):'',caValidade:gr.ca?g('caValidade'):'',fabricante:gr.ca?g('fabricante'):''};
+    const o={tamanhos:g('tamanhos'),grupo:gr.id,codigo:g('codigo'),nome:g('nome'),unidade:g('unidade'),espec:g('espec'),ca:gr.ca?g('ca'):'',caValidade:gr.ca?g('caValidade'):'',fabricante:gr.ca?g('fabricante'):''};
     if(gr.ca&&o.caValidade&&caVencido(o))toast('Atenção: o CA informado está vencido.',true);const x=db.materiais.find(m=>m.id===form.dataset.id);
     if(x){Object.assign(x,o);ui.editMat=null;toast('Material atualizado.');}else{db.materiais.push({id:uid(),...o});toast('Material cadastrado.');}save();}
   else if(t==='fornecedor'){const o={razao:g('razao'),cnpj:g('cnpj'),contato:g('contato'),email:g('email')};const x=db.fornecedores.find(f=>f.id===form.dataset.id);
@@ -1612,7 +1740,7 @@ document.addEventListener('submit',e=>{
   else if(t==='leilao'){
     const gSel=db.grupos.filter(x=>fd.get('grp_'+x.id));
     if(!gSel.length)return toast('Escolha ao menos um grupo de materiais para o leilão.',true);
-    const itens=db.materiais.filter(m=>gSel.some(x=>x.id===m.grupo)&&fd.get('sel_'+m.id)).map(m=>({mat:m.id,snap:snap(m),qtd:parseFloat(fd.get('qtd_'+m.id))||0,teto:parseFloat(fd.get('teto_'+m.id))||0,prazo:parseInt(fd.get('prazo_'+m.id))||Math.max(1,parseInt(g('prazoEntrega'))||10)}));
+    const itens=db.materiais.filter(m=>gSel.some(x=>x.id===m.grupo)&&fd.get('sel_'+m.id)).map(m=>({mat:m.id,snap:snap(m),grade:(ui.prefill&&ui.prefill.itens[m.id]&&Object.keys(ui.prefill.itens[m.id].grade||{}).length)?{...ui.prefill.itens[m.id].grade}:null,qtd:parseFloat(fd.get('qtd_'+m.id))||0,teto:parseFloat(fd.get('teto_'+m.id))||0,prazo:parseInt(fd.get('prazo_'+m.id))||Math.max(1,parseInt(g('prazoEntrega'))||10)}));
     if(!itens.length)return toast('Marque ao menos um material dos grupos escolhidos.',true);
     if(itens.some(it=>!(it.qtd>0)))return toast('Informe quantidade maior que zero para os itens selecionados.',true);
     const convidados=db.fornecedores.filter(f=>fd.get('f_'+f.id)).map(f=>({forn:f.id,token:uid()+uid()}));
