@@ -1,0 +1,78 @@
+rules_version = '2';
+// Regras de segurança do Partner Compras (projeto Firebase: partner-compras)
+// - Equipe da empresa: login por matrícula (Firebase Auth) + cadastro ativo em /usuarios
+// - Fornecedor: login anônimo + link de convite; vê só o próprio leilão, sem nomes de concorrentes,
+//   e propostas lacradas só depois do fim de cada rodada. Lances validados pelo horário do servidor.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function docU() { return /databases/$(database)/documents/usuarios/$(request.auth.uid); }
+    function naoAnonimo() { return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+    function staff() { return naoAnonimo() && exists(docU()) && get(docU()).data.ativo == true; }
+    function staffW() { return naoAnonimo() && existsAfter(docU()) && getAfter(docU()).data.ativo == true; }
+    function perfil() { return get(docU()).data.perfil; }
+    function gerenciaUsuarios() { return staff() && (perfil() == 'admin' || get(/databases/$(database)/documents/sistema/matriz).data[perfil()]['usuarios'] == true); }
+    function iniciado() { return exists(/databases/$(database)/documents/sistema/init); }
+    function bootstrap() { return naoAnonimo() && !iniciado() && existsAfter(/databases/$(database)/documents/sistema/init); }
+
+    match /sistema/init { allow get: if true; allow create: if naoAnonimo() && !iniciado() && getAfter(docU()).data.perfil == 'admin'; }
+    match /sistema/matriz { allow get: if staff(); allow write: if gerenciaUsuarios() || bootstrap(); }
+    match /sistema/estado { allow get: if staff(); allow write: if staffW(); }
+
+    match /usuarios/{uid} {
+      allow get: if staff() || (request.auth != null && request.auth.uid == uid);
+      allow list: if staff();
+      allow create: if gerenciaUsuarios() || (bootstrap() && request.auth.uid == uid && request.resource.data.perfil == 'admin');
+      allow update: if gerenciaUsuarios() || (request.auth != null && request.auth.uid == uid && resource.data.ativo == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ultimoAcesso']));
+    }
+    match /logins/{mat} { allow get: if true; allow create, update: if gerenciaUsuarios() || bootstrap(); allow delete: if gerenciaUsuarios(); }
+
+    match /requisicoes/{id} { allow read: if staff(); allow write: if staffW(); }
+    match /precos/{id} { allow read: if staff(); allow write: if staffW(); }
+    match /emails/{id} { allow read: if staff(); allow write: if staffW(); }
+    match /leiloes/{id} { allow read: if staff(); allow write: if staffW(); }
+    match /convites/{token} { allow get: if request.auth != null; allow list: if staff(); allow write: if staffW(); }
+
+    function acessoDoc(lid) { return /databases/$(database)/documents/acessos/$(request.auth.uid + '_' + lid); }
+    function temAcesso(lid) { return request.auth != null && exists(acessoDoc(lid)); }
+    function pub(lid) { return get(/databases/$(database)/documents/publico/$(lid)).data; }
+    function convite(t) { return get(/databases/$(database)/documents/convites/$(t)).data; }
+
+    match /acessos/{id} {
+      allow get: if request.auth != null && (resource.data.uid == request.auth.uid || staff());
+      allow create: if request.auth != null && id == request.auth.uid + '_' + request.resource.data.lid
+        && request.resource.data.uid == request.auth.uid
+        && convite(request.resource.data.token).lid == request.resource.data.lid
+        && convite(request.resource.data.token).forn == request.resource.data.forn;
+    }
+
+    match /publico/{lid} {
+      allow get: if staff() || temAcesso(lid);
+      allow write: if staffW();
+      match /rodadas/{k}/lances/{b} {
+        allow read: if staff() || (temAcesso(lid) && (pub(lid).formato == 'aberto' || pub(lid).fins[int(k) - 1] < request.time || resource.data.uid == request.auth.uid));
+        allow create: if temAcesso(lid) && lanceValido(lid, int(k));
+        allow delete: if staffW();
+      }
+      match /codigos/{forn} {
+        allow get: if staff() || (temAcesso(lid) && get(acessoDoc(lid)).data.forn == forn);
+        allow write: if temAcesso(lid) && get(acessoDoc(lid)).data.forn == forn && pub(lid).status == 'ativo';
+      }
+    }
+
+    function lanceValido(lid, k) {
+      let p = pub(lid);
+      let a = get(acessoDoc(lid)).data;
+      let d = request.resource.data;
+      return d.keys().hasOnly(['forn', 'item', 'valor', 'ts', 'uid', 'rodada'])
+        && d.uid == request.auth.uid && d.forn == a.forn && d.ts == request.time && d.rodada == k
+        && d.valor is number && d.valor > 0 && d.item is int && d.item >= 0 && d.item < p.nItens
+        && p.status == 'ativo'
+        && ((p.formato == 'aberto' && k == 1 && request.time < p.limite)
+          || (p.formato == 'fechado' && k >= 1 && k <= p.fins.size() && request.time < p.fins[k - 1] && (k == 1 || request.time >= p.fins[k - 2])));
+    }
+
+    match /{path=**}/lances/{b} { allow read: if staff(); }
+    match /{path=**}/codigos/{c} { allow read: if staff(); }
+  }
+}

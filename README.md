@@ -44,3 +44,15 @@ Os dados ficam salvos no navegador (localStorage). Para que vários computadores
 ---
 
 © Partner Sistemas Modulares. Todos os direitos reservados.
+
+## Dados na nuvem (Firebase `partner-compras`)
+
+Quando aberto pelo endereço publicado (https://eguilherme88-wq.github.io/sistema-compras/), o sistema guarda tudo no
+Firestore do projeto **partner-compras** e funciona em qualquer aparelho:
+
+- **Equipe da empresa**: entra com a **matrícula** (lista de funcionários do SST) e senha. O primeiro acesso cria o Administrador,
+  que depois cadastra os demais usuários escolhendo o funcionário. Funcionário inativo não entra.
+- **Fornecedor**: abre o link do convite no próprio celular ou computador, sem cadastro. Vê só o leilão dele, sem os nomes dos
+  concorrentes; propostas lacradas só aparecem depois do fim de cada rodada. O horário dos lances é o do servidor.
+- Regras de segurança: `firestore.rules` (publicadas no console do Firebase).
+- O arquivo `.html` baixado e aberto no computador continua funcionando no modo local (dados só naquele navegador).

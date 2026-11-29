@@ -356,26 +356,428 @@ function migrar(d){
     const r=regras.find(([re,g])=>re.test(m.nome)&&d.grupos.some(x=>x.id===g));m.grupo=r?r[1]:(d.grupos.some(g=>g.id==='g-bas')?'g-bas':d.grupos[0].id);});
   return d;
 }
+const NUVEM=/^https?:$/.test(location.protocol)&&(!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)||new URLSearchParams(location.search).has('nuvem'))&&!new URLSearchParams(location.search).has('local');
+const nv={pronto:false,inicializado:undefined,user:null,perfil:null,raw:null,carregado:false,unsubs:[],online:navigator.onLine!==false,portal:null,dbOk:false};
+/* ===================== NUVEM (Firebase: partner-compras) ===================== */
+// Dados da empresa no Firestore (somente usuários ativos), login por matrícula (Firebase Auth),
+// portal do fornecedor com login anônimo + convite. As regras de segurança ficam no Firestore.
+const FB_CFG={apiKey:'AIzaSyDHr9He1ZvUsb707xu_TF8_2pea8baW0PU',authDomain:'partner-compras.firebaseapp.com',projectId:'partner-compras',
+  storageBucket:'partner-compras.firebasestorage.app',messagingSenderId:'152042282155',appId:'1:152042282155:web:d26324277f7de6e74cebee'};
+const FBV='10.13.2';
+const EMAIL_DOM='login.partnercompras.app';
+const normMat=m=>String(m||'').replace(/\s+/g,'').trim();
+const emailDe=(mat,n)=>`m${normMat(mat).replace(/[^0-9A-Za-z]/g,'')}${n?'.'+n:''}@${EMAIL_DOM}`;
+const ESTADO_KEYS=['config','grupos','materiais','fornecedores','funcionarios','funcSync','calCat','calPor','calEm','codFornMat','seqReq'];
+async function fb(){
+  if(nv.F)return nv.F;
+  const base=`https://www.gstatic.com/firebasejs/${FBV}/`;
+  const [A,AU,FS]=await Promise.all([import(base+'firebase-app.js'),import(base+'firebase-auth.js'),import(base+'firebase-firestore.js')]);
+  const app=A.getApps().find(a=>a.name==='partner-compras')||A.initializeApp(FB_CFG,'partner-compras');
+  let fs;try{fs=FS.initializeFirestore(app,{localCache:FS.persistentLocalCache({tabManager:FS.persistentMultipleTabManager()})});}catch(e){fs=FS.getFirestore(app);}
+  nv.F={...A,...AU,...FS,app,auth:AU.getAuth(app),fs};
+  return nv.F;
+}
+const fD=(...p)=>nv.F.doc(nv.F.fs,...p);
+const fC=(...p)=>nv.F.collection(nv.F.fs,...p);
+function telaEspera(msg,det){return `<div class="auth"><div class="box" style="text-align:center"><div class="ic" style="margin:0 auto">${svg('leiloes')}</div><h1>Partner Compras</h1><p class="muted">${esc(msg)}</p>${det||''}<div class="copy">${COPY()}</div></div></div>`;}
+function msgErroFb(e){const c=(e&&e.code)||'';
+  if(/permission-denied/.test(c))return 'Acesso negado pelo servidor.';
+  if(/unavailable|network/.test(c))return 'Sem conexão com o servidor. Verifique a internet.';
+  if(/wrong-password|invalid-credential|invalid-login|user-not-found/.test(c))return 'Matrícula ou senha incorretas.';
+  if(/too-many-requests/.test(c))return 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+  if(/weak-password/.test(c))return 'Senha fraca: use ao menos 6 caracteres.';
+  return (e&&e.message)||String(e);}
+
+async function iniciarNuvem(){
+  app.innerHTML=telaEspera('Conectando ao servidor…');
+  try{await fb();}catch(e){nv.erro='Não foi possível carregar o Firebase. Verifique a internet e recarregue a página.';nv.pronto=true;render();return;}
+  const F=nv.F;
+  try{const s=await F.getDoc(fD('sistema','init'));nv.inicializado=s.exists();}catch(e){nv.inicializado=null;nv.erro=msgErroFb(e);}
+  window.addEventListener('online',()=>{nv.online=true;render();});window.addEventListener('offline',()=>{nv.online=false;render();});
+  F.onAuthStateChanged(F.auth,async u=>{
+    nv.user=u;
+    if(!u||u.isAnonymous){pararStaff();nv.perfil=null;}
+    else if(!nv.perfil||nv.perfil.uid!==u.uid){pararStaff();nv.perfil=null;
+      try{const p=await F.getDoc(fD('usuarios',u.uid));if(p.exists()&&p.data().ativo!==false){nv.perfil={uid:u.uid,...p.data()};iniciarStaff();}}catch(e){console.warn(e);}}
+    nv.pronto=true;
+    if(location.hash.startsWith('#portal/'))iniciarPortalNuvem();
+    render();
+  });
+}
+function pararStaff(){(nv.unsubs||[]).forEach(f=>{try{f();}catch(e){}});nv.unsubs=[];nv.raw=null;nv.carregado=false;}
+function iniciarStaff(){
+  const F=nv.F;pararStaff();
+  nv.raw={estado:undefined,matriz:undefined,requisicoes:new Map,precos:new Map,emails:new Map,leiloes:new Map,usuarios:new Map,lances:new Map,codigos:new Map,prontos:new Set};
+  const R=nv.raw,pronto=k=>{R.prontos.add(k);agendarRebuild();};
+  const on=(k,ref,fn)=>nv.unsubs.push(F.onSnapshot(ref,s=>{fn(s);pronto(k);},err=>{console.warn(k,err);nv.erro=msgErroFb(err);pronto(k);}));
+  on('estado',fD('sistema','estado'),s=>{R.estado=s.exists()?JSON.parse(s.data().json||'{}'):null;});
+  on('matriz',fD('sistema','matriz'),s=>{R.matriz=s.exists()?s.data():null;});
+  for(const c of ['requisicoes','precos','emails','leiloes'])
+    on(c,fC(c),q=>q.docChanges().forEach(ch=>{if(ch.type==='removed')R[c].delete(ch.doc.id);else{try{R[c].set(ch.doc.id,JSON.parse(ch.doc.data().json||'{}'));}catch(e){}}}));
+  on('usuarios',fC('usuarios'),q=>q.docChanges().forEach(ch=>{if(ch.type==='removed')R.usuarios.delete(ch.doc.id);else R.usuarios.set(ch.doc.id,{...ch.doc.data(),uid:ch.doc.id});}));
+  on('lances',F.query(F.collectionGroup(F.fs,'lances')),q=>q.docChanges().forEach(ch=>{const lid=ch.doc.ref.path.split('/')[1];let m=R.lances.get(lid);if(!m)R.lances.set(lid,m=new Map);
+    if(ch.type==='removed')m.delete(ch.doc.id);else m.set(ch.doc.id,lanceDe(ch.doc));}));
+  on('codigos',F.query(F.collectionGroup(F.fs,'codigos')),q=>q.docChanges().forEach(ch=>{const lid=ch.doc.ref.path.split('/')[1];const m=R.codigos.get(lid)||{};
+    if(ch.type==='removed')delete m[ch.doc.id];else m[ch.doc.id]=ch.doc.data().itens||{};R.codigos.set(lid,m);}));
+}
+function lanceDe(doc){const d=doc.data({serverTimestamps:'estimate'});return {id:doc.id,forn:d.forn,item:d.item,valor:d.valor,rodada:d.rodada||1,ts:d.ts&&d.ts.toMillis?d.ts.toMillis():Date.now(),uid:d.uid,nuvem:true};}
+let _rb=null;function agendarRebuild(){clearTimeout(_rb);_rb=setTimeout(()=>{rebuildStaff();render();},40);}
+const TODAS_FONTES=['estado','matriz','requisicoes','precos','emails','leiloes','usuarios','lances','codigos'];
+function rebuildStaff(){
+  const R=nv.raw;if(!R)return;
+  if(!TODAS_FONTES.every(k=>R.prontos.has(k)))return;
+  const est=R.estado||{};
+  const base=migrar({...seedNuvem(),...est,leiloes:[],requisicoes:[],precos:[],emails:[],usuarios:[]});
+  base.matriz=R.matriz?{master:{...(R.matriz.master||{})},usuario:{...(R.matriz.usuario||{})}}:null;
+  base.requisicoes=[...R.requisicoes.values()].sort((a,b)=>(b.criadoEm||0)-(a.criadoEm||0));
+  base.precos=[...R.precos.values()];
+  base.emails=[...R.emails.values()].sort((a,b)=>(b.ts||0)-(a.ts||0));
+  base.usuarios=[...R.usuarios.values()].filter(u=>!u.substituidoPor).map(u=>({...u,id:u.pid||u.uid}));
+  base.leiloes=[...R.leiloes.values()].sort((a,b)=>(b.criado||0)-(a.criado||0)).map(l0=>{
+    const l={...l0};const arq=l.lancesArquivados||[];delete l.lancesArquivados;
+    l.lances=[...arq,...((R.lances.get(l.id)||new Map).values())];
+    const cods=R.codigos.get(l.id);if(cods){l.codForn={...(l.codForn||{})};for(const f in cods)l.codForn[f]={...(l.codForn[f]||{}),...cods[f]};}
+    aplicarTempo(l);return l;});
+  db=base;nv.carregado=true;
+  nv.ultimo=docsDe(db);
+  if(nv.perfil){const me=db.usuarios.find(u=>u.uid===nv.perfil.uid);if(me)nv.perfil={...nv.perfil,...me};}
+  checarFuncionarioAtivo();
+}
+function seedNuvem(){return {config:{empresa:'Minha Empresa',comprador:''},grupos:gruposPadrao(),materiais:[],fornecedores:[],funcionarios:[],calCat:{},codFornMat:{}};}
+// Situação do leilão pelo relógio: rodada atual, fim (com prorrogação) e lances válidos
+function estadoTempo(l,now=Date.now()){
+  if(!l.fins||!l.fins.length)return null;
+  const ls=(l.lances||[]).slice().sort((a,b)=>a.ts-b.ts),corte=l.encerradoEm||Infinity;
+  if(l.formato==='aberto'){
+    let fim=l.fins[0];const P=(l.prorroga||0)*60000,val=[];
+    for(const b of ls){if(!b.nuvem){val.push(b);continue;}if(b.ts>=fim||b.ts>=corte)continue;val.push(b);if(P&&b.ts>fim-P)fim=b.ts+P;}
+    return {rodada:1,fim,validos:val,terminou:now>=fim};
+  }
+  const val=ls.filter(b=>!b.nuvem||(b.ts<l.fins[(b.rodada||1)-1]&&b.ts<corte));
+  const k=l.fins.findIndex(f=>now<f);
+  return {rodada:k<0?l.fins.length:k+1,fim:k<0?l.fins[l.fins.length-1]:l.fins[k],validos:val,terminou:k<0};
+}
+function aplicarTempo(l){const e=estadoTempo(l);if(!e)return null;l.lances=e.validos;if(l.status==='ativo'){l.rodada=e.rodada;l.fim=e.fim;}return e;}
+const fornNome=(d,id)=>((d.fornecedores||[]).find(f=>f.id===id)||{}).razao||'';
+function projecao(l){return {id:l.id,titulo:l.titulo,formato:l.formato,totalRodadas:l.totalRodadas,decremento:l.decremento,prorroga:l.prorroga,revelar:l.revelar,duracao:l.duracao,
+  inicio:l.inicio,fins:l.fins,encerradoEm:l.encerradoEm||null,status:l.status,
+  itens:l.itens.map(it=>({snap:itMat(it),qtd:it.qtd,teto:it.teto,prazo:it.prazo||null,grade:it.grade||null})),
+  grupos:l.grupos||null,gruposNomes:gruposLeilao(l),condicoes:l.condicoes||'',formaPag:l.formaPag||'',prazoPag:l.prazoPag||'',frete:l.frete||'',
+  prazoEntrega:l.prazoEntrega||null,localEntrega:l.localEntrega||'',empresa:db.config.empresa,comprador:db.config.comprador||'',nConvidados:l.convidados.length,
+  assinaturas:(l.assinaturas||[]).map(a=>({forn:a.forn,itens:a.itens,total:a.total,ts:a.ts,hash:a.hash})),
+  assinaturaComprador:l.assinaturaComprador?{empresa:l.assinaturaComprador.empresa,cnpj:l.assinaturaComprador.cnpj,responsavel:l.assinaturaComprador.responsavel,cargo:l.assinaturaComprador.cargo,ts:l.assinaturaComprador.ts,hash:l.assinaturaComprador.hash}:null,
+  hashDoc:l.hashDoc||null};}
+// Documentos do Firestore que representam o estado atual (para comparar e gravar só o que mudou)
+function docsDe(d){
+  const out={},put=(p,data)=>{out[p]={data,k:JSON.stringify(data)};};
+  const est={};ESTADO_KEYS.forEach(k=>{if(d[k]!==undefined)est[k]=d[k];});put('sistema/estado',{json:JSON.stringify(est)});
+  if(d.matriz&&(can('usuarios')||nv.gravarMatriz))put('sistema/matriz',{master:d.matriz.master||{},usuario:d.matriz.usuario||{}});
+  (d.requisicoes||[]).forEach(r=>put('requisicoes/'+r.id,{json:JSON.stringify(r)}));
+  (d.precos||[]).forEach(r=>put('precos/'+r.id,{json:JSON.stringify(r)}));
+  (d.emails||[]).forEach(r=>put('emails/'+r.id,{json:JSON.stringify(r)}));
+  (d.leiloes||[]).forEach(l=>{
+    const {lances,...resto}=l;const arq=(lances||[]).filter(b=>!b.nuvem);if(arq.length)resto.lancesArquivados=arq;
+    put('leiloes/'+l.id,{json:JSON.stringify(resto)});
+    if(l.status!=='rascunho'&&l.fins&&l.fins.length){
+      put('publico/'+l.id,{status:l.status==='encerrado'?'encerrado':'ativo',formato:l.formato,fins:l.fins,
+        limite:l.formato==='aberto'?l.fins[0]+3*3600000:l.fins[l.fins.length-1],nItens:l.itens.length,json:JSON.stringify(projecao(l))});
+      l.convidados.forEach(c=>put('convites/'+c.token,{lid:l.id,forn:c.forn,nome:fornNome(d,c.forn)}));
+    }
+  });
+  return out;
+}
+const convFs=(p,data)=>p.startsWith('publico/')?{...data,fins:data.fins.map(x=>nv.F.Timestamp.fromMillis(x)),limite:nv.F.Timestamp.fromMillis(data.limite)}:data;
+let _fila=Promise.resolve();
+function nuvemSalvar(){
+  if(!nv.raw||!nv.carregado)return;
+  const novo=docsDe(db),ant=nv.ultimo||{},ops=[];
+  for(const p in novo)if(!ant[p]||ant[p].k!==novo[p].k)ops.push(['set',p,novo[p].data]);
+  for(const p in ant)if(!novo[p]&&/^(requisicoes|precos|emails|leiloes)\//.test(p))ops.push(['del',p]);
+  nv.ultimo=novo;if(!ops.length)return _fila;
+  const F=nv.F;nv.salvando=(nv.salvando||0)+1;
+  _fila=_fila.then(async()=>{for(let i=0;i<ops.length;i+=400){const b=F.writeBatch(F.fs);
+      ops.slice(i,i+400).forEach(([t,p,data])=>{const ref=F.doc(F.fs,p);if(t==='del')b.delete(ref);else b.set(ref,convFs(p,data));});await b.commit();}})
+    .catch(e=>{console.error(e);toast('Não foi possível salvar no servidor: '+msgErroFb(e),true);})
+    .finally(()=>{nv.salvando--;});
+  return _fila;
+}
+function processTimersNuvem(){
+  const P=nv.portal;
+  if(P&&!P.preview){if(P.pub){assinarRodadasPortal();const l=db.leiloes&&db.leiloes[0];if(l&&l.status==='ativo'){const e=estadoTempo(l);if(e&&(e.rodada!==l.rodada||e.fim!==l.fim||e.terminou))montarPortal();}}return;}
+  if(!nv.carregado||!nv.perfil)return;
+  let ch=false,muda=false;
+  db.leiloes.forEach(l=>{if(l.status!=='ativo'||!l.fins)return;const e=estadoTempo(l);if(!e)return;
+    if(e.terminou){l.lances=e.validos;finalizar(l,e.fim);ch=true;}
+    else if(e.rodada!==l.rodada||e.fim!==l.fim){l.rodada=e.rodada;l.fim=e.fim;muda=true;}});
+  db.leiloes.forEach(l=>{if(l.status!=='encerrado')return;
+    if(!l.assinaturas||!l.assinaturaComprador){assinar(l);ch=true;}
+    if(!l.precosOk){registrarPrecos(l);ch=true;}
+    if(db.requisicoes.some(r=>r.leilaoId===l.id&&r.status==='emLeilao')){atualizarReqs(l);ch=true;}});
+  if(ch)save();if(ch||muda)render();
+}
+
+/* ---------- Login por matrícula ---------- */
+async function loginNuvem(form,fd){
+  const F=nv.F,mod=form.dataset.mod,mat=normMat(fd.get('login')),senha=fd.get('senha')||'';
+  const err=m=>{const e=document.getElementById('authErr');if(e)e.textContent=m;const s=form.querySelector('[name=senha]');if(s)s.value='';};
+  if(!mat)return err('Informe sua matrícula.');
+  const btn=form.querySelector('button.btn:not(.sec)');if(btn){btn.disabled=true;btn.textContent='Entrando…';}
+  try{
+    const lg=await F.getDoc(fD('logins',mat));
+    if(!lg.exists()){if(btn){btn.disabled=false;btn.textContent='Entrar';}return err('Matrícula sem acesso cadastrado. Peça ao administrador para criar seu usuário.');}
+    const cred=await F.signInWithEmailAndPassword(F.auth,lg.data().email,senha);
+    const p=await F.getDoc(fD('usuarios',cred.user.uid));
+    if(!p.exists()||p.data().ativo===false){await F.signOut(F.auth);if(btn){btn.disabled=false;btn.textContent='Entrar';}return err('Usuário desativado. Fale com o administrador.');}
+    const u={...p.data(),uid:cred.user.uid,id:p.data().pid||cred.user.uid};
+    if(!temModulo(u,mod)){if(btn){btn.disabled=false;btn.textContent='Entrar';}return err('Seu usuário não tem acesso a este módulo.');}
+    nv.perfil={...u};if(!nv.raw)iniciarStaff();
+    sessao[mod]=u.id;salvarSessao();
+    F.updateDoc(fD('usuarios',cred.user.uid),{ultimoAcesso:Date.now()}).catch(()=>{});
+    toast('Bem-vindo(a), '+String(u.nome||'').split(' ')[0]+'!');render();
+  }catch(e){if(btn){btn.disabled=false;btn.textContent='Entrar';}err(msgErroFb(e));}
+}
+// checagem que depende dos dados carregados (funcionário inativo)
+function checarFuncionarioAtivo(){
+  if(!NUVEM||!nv.carregado||!nv.perfil)return;
+  const u=db.usuarios.find(x=>x.uid===nv.perfil.uid);
+  if(u&&u.perfil!=='admin'&&u.funcId){const f=funcPorId(u.funcId);if(f&&!f.ativo){sessao={};salvarSessao();nv.F.signOut(nv.F.auth);toast('Funcionário vinculado está inativo. Acesso bloqueado.',true);}}
+}
+async function sairNuvem(){
+  delete sessao[ui.mod];salvarSessao();
+  if(!Object.keys(sessao).length){try{await nv.F.signOut(nv.F.auth);}catch(e){}}
+}
+// cria a conta de login sem desconectar o administrador (app secundário)
+async function criarConta(mat,senha){
+  const F=nv.F,sec=F.getApps().find(a=>a.name==='pc-contas')||F.initializeApp(FB_CFG,'pc-contas'),sa=F.getAuth(sec);
+  for(let n=0;n<30;n++){const em=emailDe(mat,n);
+    try{const c=await F.createUserWithEmailAndPassword(sa,em,senha);await F.signOut(sa);return {uid:c.user.uid,email:em};}
+    catch(e){if(e.code!=='auth/email-already-in-use')throw e;}}
+  throw new Error('Não foi possível criar a conta de acesso.');
+}
+async function salvarUsuarioNuvem(form,fd){
+  const F=nv.F,id=form.dataset.id,g=k=>(fd.get(k)||'').toString().trim();
+  const f=funcPorId(g('funcId'));if(!f)return toast('Escolha o funcionário (lista do SST).',true);
+  const mat=normMat(f.matricula);if(!mat)return toast('Este funcionário está sem matrícula no SST.',true);
+  if(!f.ativo)return toast('Funcionário inativo: ative-o em Funcionários antes de criar o acesso.',true);
+  const ed=id&&db.usuarios.find(x=>x.id===id);
+  if(db.usuarios.some(x=>x.matricula===mat&&x.ativo!==false&&(!ed||x.id!==ed.id)))return toast('Já existe um usuário com esta matrícula.',true);
+  const perfil=g('perfil')||'usuario',sen=fd.get('senha')||'';
+  if(ed&&ed.perfil==='admin'&&perfil!=='admin'&&db.usuarios.filter(x=>x.perfil==='admin'&&x.ativo!==false).length<2)return toast('É preciso manter ao menos um Administrador ativo.',true);
+  if((!ed&&sen.length<6)||(sen&&sen.length<6))return toast('A senha precisa ter ao menos 6 caracteres.',true);
+  const dados={nome:f.nome,matricula:mat,email:g('email')||f.email||'',perfil,modulos:{req:!!fd.get('m_req'),leilao:!!fd.get('m_leilao')},gestor:!!fd.get('gestor'),funcId:f.id};
+  const btn=form.querySelector('button.btn:not(.sec)');if(btn){btn.disabled=true;btn.textContent='Salvando…';}
+  try{
+    if(!ed){const c=await criarConta(mat,sen);
+      await F.setDoc(fD('usuarios',c.uid),{...dados,pid:c.uid,ativo:true,criadoEm:Date.now(),criadoPor:usuarioComprador()});
+      await F.setDoc(fD('logins',mat),{email:c.email,uid:c.uid});toast(`Acesso criado: matrícula ${mat}.`);}
+    else if(sen||ed.matricula!==mat){
+      const c=await criarConta(mat,sen||Math.random().toString(36).slice(2,12));
+      const {uid:velho,id:pid,...resto}=ed;
+      await F.setDoc(fD('usuarios',c.uid),{...resto,...dados,pid,ativo:true,substitui:velho,criadoEm:resto.criadoEm||Date.now()});
+      await F.updateDoc(fD('usuarios',velho),{ativo:false,substituidoPor:c.uid});
+      await F.setDoc(fD('logins',mat),{email:c.email,uid:c.uid});
+      if(ed.matricula&&ed.matricula!==mat)await F.deleteDoc(fD('logins',ed.matricula)).catch(()=>{});
+      toast(sen?'Nova senha definida.':'Usuário atualizado.');}
+    else{await F.updateDoc(fD('usuarios',ed.uid),dados);toast('Usuário atualizado.');}
+    ui.editUser=null;render();
+  }catch(e){if(btn){btn.disabled=false;btn.textContent='Salvar';}toast(msgErroFb(e),true);}
+}
+async function alternarUsuarioNuvem(u){
+  if(u.ativo!==false&&u.perfil==='admin'&&db.usuarios.filter(x=>x.perfil==='admin'&&x.ativo!==false).length<2)return toast('É preciso manter ao menos um Administrador ativo.',true);
+  try{await nv.F.updateDoc(fD('usuarios',u.uid),{ativo:u.ativo===false});toast(u.ativo===false?'Usuário ativado.':'Usuário desativado.');}catch(e){toast(msgErroFb(e),true);}
+}
+async function trocarMinhaSenha(atual,nova){
+  const F=nv.F,u=F.auth.currentUser;if(!u)return;
+  const cred=F.EmailAuthProvider.credential(u.email,atual);await F.reauthenticateWithCredential(u,cred);await F.updatePassword(u,nova);
+}
+
+/* ---------- Primeiro acesso (cria o administrador) ---------- */
+function localSalvo(){try{const d=JSON.parse(localStorage.getItem(KEY));return d&&d.materiais?migrar(d):null;}catch(e){return null;}}
+function renderSetupNuvem(){
+  if(!nv.sstEmps&&!nv.sstCarregando){nv.sstCarregando=true;lerEstadoSST().then(st=>{nv.sstEmps=(st.employees||[]).filter(e=>e&&e.nome).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));render();}).catch(()=>{nv.sstEmps=[];render();});}
+  const loc=localSalvo(),temLocal=loc&&((loc.requisicoes||[]).length||(loc.leiloes||[]).length||(loc.materiais||[]).length);
+  const emps=nv.sstEmps||[];
+  app.innerHTML=`<div class="auth"><div class="box" style="max-width:460px"><div class="ic">${svg('aprov')}</div><h1>Primeiro acesso</h1>
+    <p class="small muted" style="margin:0">Crie o <b>Administrador</b>. Ele entra com a <b>matrícula</b> e cadastra os demais usuários a partir da lista de funcionários do SST.</p>
+    <form data-form="setupNuvem">
+      <div><label>Funcionário (lista do SST)</label><select data-k="st_emp" id="stEmp"><option value="">${nv.sstEmps?(emps.length?'Selecione seu nome…':'Lista do SST indisponível — preencha abaixo'):'Carregando lista do SST…'}</option>
+        ${emps.map(e=>`<option value="${esc(e.matricula||'')}" data-nome="${esc(e.nome)}" data-id="${esc(e.id||'')}">${esc(e.nome)}${e.matricula?' · '+esc(e.matricula):''}</option>`).join('')}</select></div>
+      <div class="grid" style="grid-template-columns:1fr 1.6fr;gap:10px"><div><label>Matrícula *</label><input name="matricula" data-k="st_mat" required></div><div><label>Nome completo *</label><input name="nome" data-k="st_nome" required></div></div>
+      <div><label>Senha * (mínimo 6 caracteres)</label><input name="senha" type="password" required minlength="6" autocomplete="new-password"></div>
+      <div><label>Confirme a senha *</label><input name="senha2" type="password" required minlength="6" autocomplete="new-password"></div>
+      ${temLocal?`<label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-weight:400;color:var(--ink);font-size:13.5px"><input type="checkbox" name="migrar" checked style="margin-top:3px"> Enviar para o servidor os dados já cadastrados neste aparelho (${(loc.materiais||[]).length} materiais, ${(loc.fornecedores||[]).length} fornecedores, ${(loc.requisicoes||[]).length} requisições, ${(loc.leiloes||[]).length} leilões)</label>`:''}
+      <div class="err" id="authErr"></div><div><button class="btn" style="width:100%">Criar administrador e entrar</button></div></form><div class="copy">${COPY()}</div></div></div>`;
+}
+async function setupNuvem(form,fd){
+  const F=nv.F,g=k=>(fd.get(k)||'').toString().trim(),err=m=>{const e=document.getElementById('authErr');if(e)e.textContent=m;};
+  const mat=normMat(g('matricula')),nome=g('nome'),sen=fd.get('senha')||'';
+  if(!mat||!nome)return err('Informe matrícula e nome.');if(sen.length<6)return err('A senha precisa ter ao menos 6 caracteres.');if(sen!==fd.get('senha2'))return err('As senhas não conferem.');
+  const btn=form.querySelector('button');btn.disabled=true;btn.textContent='Criando…';
+  try{
+    const ini=await F.getDoc(fD('sistema','init'));if(ini.exists()){nv.inicializado=true;render();return toast('O sistema já foi configurado. Entre com sua matrícula.',true);}
+    let cred;const em=emailDe(mat);
+    try{cred=await F.createUserWithEmailAndPassword(F.auth,em,sen);}
+    catch(e){if(e.code==='auth/email-already-in-use')cred=await F.signInWithEmailAndPassword(F.auth,em,sen);else throw e;}
+    const uidv=cred.user.uid,loc=fd.get('migrar')?localSalvo():null;
+    const est=loc?{...seedNuvem(),...Object.fromEntries(ESTADO_KEYS.filter(k=>loc[k]!==undefined).map(k=>[k,loc[k]]))}:seedNuvem();
+    if((!est.funcionarios||!est.funcionarios.length)&&nv.sstEmps&&nv.sstEmps.length)
+      est.funcionarios=nv.sstEmps.map(e=>({id:uid(),sstId:String(e.id||e.matricula||e.nome),ativo:true,criadoEm:Date.now(),nome:String(e.nome).trim(),matricula:String(e.matricula||''),cargo:e.cargo||'',setor:e.setor||'',email:e.email||'',telefone:e.telefone||'',admissao:e.admissao||''}));
+    const meF=(est.funcionarios||[]).find(f=>normMat(f.matricula)===mat);
+    if(!est.config.responsavel)est.config.responsavel=nome;
+    const b=F.writeBatch(F.fs);
+    b.set(fD('usuarios',uidv),{nome,matricula:mat,perfil:'admin',modulos:{req:true,leilao:true},gestor:true,ativo:true,pid:uidv,funcId:meF?meF.id:null,email:meF?meF.email||'':'',criadoEm:Date.now()});
+    b.set(fD('logins',mat),{email:em,uid:uidv});
+    b.set(fD('sistema','init'),{em:Date.now(),por:uidv});
+    b.set(fD('sistema','matriz'),matrizPadrao());
+    b.set(fD('sistema','estado'),{json:JSON.stringify(est)});
+    await b.commit();
+    nv.inicializado=true;nv.perfil={uid:uidv,id:uidv,nome,matricula:mat,perfil:'admin',modulos:{req:true,leilao:true},gestor:true,ativo:true};
+    sessao={req:uidv,leilao:uidv};salvarSessao();
+    iniciarStaff();
+    if(loc){nv.migrarDepois=loc;}
+    toast('Administrador criado. Bem-vindo(a)!');ui.mod=null;render();
+  }catch(e){btn.disabled=false;btn.textContent='Criar administrador e entrar';err(msgErroFb(e));}
+}
+// Envia requisições, leilões, preços e convites deste aparelho para o servidor
+function migrarLocal(loc,substituirCadastros){
+  if(!nv.carregado)return false;
+  const ids=k=>new Set((db[k]||[]).map(x=>x.id));
+  ['requisicoes','precos','emails'].forEach(k=>{const s=ids(k);(loc[k]||[]).forEach(x=>{if(!s.has(x.id))db[k].push(x);});});
+  const sl=ids('leiloes');
+  (loc.leiloes||[]).forEach(l0=>{if(sl.has(l0.id))return;const l={...l0,lances:(l0.lances||[]).map(b=>({...b,nuvem:false}))};
+    if(l.status!=='rascunho'&&!l.fins){const d=(l.duracao||30)*60000;
+      if(l.formato==='aberto')l.fins=[l.fim||Date.now()];
+      else{const r=(l.rodada||1)-1,fim=l.fim||Date.now();l.fins=Array.from({length:l.totalRodadas||1},(_,k)=>k<r?(l.inicio||fim)+d*(k+1):fim+d*(k-r));}}
+    db.leiloes.push(l);});
+  if(substituirCadastros)ESTADO_KEYS.forEach(k=>{if(loc[k]!==undefined)db[k]=loc[k];});
+  else{['materiais','fornecedores','grupos'].forEach(k=>{const s=ids(k);(loc[k]||[]).forEach(x=>{if(!s.has(x.id))db[k].push(x);});});
+    if(loc.config&&(!db.config.empresa||db.config.empresa==='Minha Empresa'))db.config={...loc.config,...Object.fromEntries(Object.entries(db.config).filter(([k,v])=>v&&k!=='empresa'))};}
+  save();return true;
+}
+
+/* ---------- Portal do fornecedor na nuvem ---------- */
+function pararPortal(){const P=nv.portal;if(!P)return;(P.unsubs||[]).forEach(f=>{try{f();}catch(e){}});Object.values(P.ls||{}).forEach(f=>{try{f();}catch(e){}});nv.portal=null;}
+async function iniciarPortalNuvem(){
+  const m=location.hash.match(/^#portal\/(.+)$/);if(!m)return;const token=decodeURIComponent(m[1]);
+  if(nv.portal&&nv.portal.token===token&&(nv.portal.preview||nv.portal.pub||nv.portal.carregando))return;
+  pararPortal();const F=nv.F;
+  if(nv.perfil){nv.portal={token,preview:true};render();return;}
+  nv.portal={token,carregando:true,lances:{},ls:{},unsubs:[]};render();
+  const P=nv.portal;
+  try{
+    if(!F.auth.currentUser)await F.signInAnonymously(F.auth);
+    const meu=F.auth.currentUser.uid;
+    const cs=await F.getDoc(fD('convites',token));
+    if(!cs.exists()){P.carregando=false;P.erro='Convite não encontrado ou cancelado. Verifique o link recebido ou fale com o comprador.';render();return;}
+    P.cv=cs.data();const aid=meu+'_'+P.cv.lid;
+    let tem=false;try{tem=(await F.getDoc(fD('acessos',aid))).exists();}catch(e){}
+    if(!tem)await F.setDoc(fD('acessos',aid),{uid:meu,lid:P.cv.lid,forn:P.cv.forn,token,em:Date.now()});
+    P.unsubs.push(F.onSnapshot(fD('publico',P.cv.lid),s=>{P.carregando=false;
+      if(!s.exists()){P.erro='Leilão não encontrado.';render();return;}
+      P.pub={...JSON.parse(s.data().json),status:s.data().status};assinarRodadasPortal();montarPortal();},
+      e=>{P.carregando=false;P.erro=msgErroFb(e);render();}));
+    P.unsubs.push(F.onSnapshot(fD('publico',P.cv.lid,'codigos',P.cv.forn),s=>{P.cod=s.exists()?s.data().itens||{}:{};montarPortal();},()=>{}));
+  }catch(e){P.carregando=false;P.erro=msgErroFb(e);render();}
+}
+function assinarRodadasPortal(){
+  const P=nv.portal;if(!P||!P.pub)return;const F=nv.F,pub=P.pub,now=Date.now(),want={};
+  if(pub.formato==='aberto')want['1:all']=1;
+  else(pub.fins||[]).forEach((f,i)=>{want[(i+1)+(f+3000<now?':all':':me')]=1;});
+  for(const k in P.ls)if(!want[k]){try{P.ls[k]();}catch(e){}delete P.ls[k];}
+  for(const key in want)if(!P.ls[key]){const [k,modo]=key.split(':');let q=fC('publico',pub.id,'rodadas',k,'lances');
+    if(modo==='me')q=F.query(q,F.where('uid','==',F.auth.currentUser.uid));
+    P.ls[key]=F.onSnapshot(q,s=>{s.docChanges().forEach(ch=>{if(ch.type==='removed')delete P.lances[ch.doc.id];else P.lances[ch.doc.id]=lanceDe(ch.doc);});montarPortal();},e=>console.warn(key,e));}
+}
+function montarPortal(){
+  const P=nv.portal;if(!P||!P.pub){render();return;}const pub=P.pub,cv=P.cv;
+  const l={...pub,convidados:[{forn:cv.forn,token:P.token}],lances:Object.values(P.lances),codForn:{[cv.forn]:P.cod||{}},assinaturas:pub.assinaturas&&pub.assinaturas.length?pub.assinaturas:(pub.status==='encerrado'?pub.assinaturas:null)};
+  const e=estadoTempo(l);if(e){l.lances=e.validos;l.rodada=e.rodada;l.fim=e.fim;if(l.status==='ativo'&&e.terminou){l.status='encerrado';l.encerradoEm=l.encerradoEm||e.fim;}}
+  db={config:{empresa:pub.empresa,comprador:pub.comprador},leiloes:[l],fornecedores:[{id:cv.forn,razao:cv.nome}],materiais:[],grupos:[],emails:[],requisicoes:[],precos:[],usuarios:[],funcionarios:[],calCat:{},codFornMat:{}};
+  render();
+}
+function lanceNuvem(token,i,raw){
+  const P=nv.portal,F=nv.F;
+  if(!P||P.preview)return toast('Você está conectado como usuário da empresa (modo visualização). Para dar lances, abra o link em outro navegador ou aparelho.',true);
+  const l=db.leiloes[0];if(!l)return;
+  if(l.status!=='ativo'||Date.now()>=l.fim)return toast('O prazo para lances terminou.',true);
+  const v=Math.round(parseFloat(String(raw).replace(',','.'))*100)/100;if(!(v>0))return toast('Informe um valor unitário válido.',true);
+  const {lim,motivo}=limite(l,i,P.cv.forn);if(v>lim+1e-9)return toast(`Valor acima do permitido: máximo ${fmt(lim)} (${motivo}).`,true);
+  const k=l.formato==='aberto'?1:l.rodada;
+  const ci=document.querySelector(`[data-k="cod_${l.id}_${i}"]`);if(ci&&ci.value.trim()!==codF(l,P.cv.forn,i))salvarCodNuvem(i,ci.value);
+  const inp=document.querySelector(`[data-k="v_${l.id}_${i}"]`);if(inp)inp.value='';
+  F.addDoc(fC('publico',l.id,'rodadas',String(k),'lances'),{forn:P.cv.forn,item:i,valor:v,ts:F.serverTimestamp(),uid:F.auth.currentUser.uid,rodada:k})
+    .then(()=>toast(l.formato==='aberto'?'Lance registrado.':'Proposta lacrada registrada.'))
+    .catch(e=>toast('Lance não aceito: '+(/permission/.test(e.code||'')?'fora do prazo ou leilão encerrado.':msgErroFb(e)),true));
+  toast('Enviando lance…');
+}
+function salvarCodNuvem(i,val){
+  const P=nv.portal;if(!P||P.preview||!P.cv)return;const cod=String(val||'').trim().slice(0,40);
+  const it={...(P.cod||{})};if(cod)it[i]=cod;else delete it[i];P.cod=it;
+  nv.F.setDoc(fD('publico',P.cv.lid,'codigos',P.cv.forn),{itens:it}).then(()=>toast(cod?'Código do produto salvo.':'Código removido.')).catch(e=>toast(msgErroFb(e),true));
+}
+
+/* ---------- Telas e utilidades da nuvem ---------- */
+function indArm(){if(!NUVEM)return [storageOK?'#2fbf71':'#e0a030',''];
+  if(!nv.online)return ['#e0a030','Sem internet — alterações serão enviadas ao reconectar'];
+  if(nv.salvando)return ['#e0a030','☁ Salvando no servidor…'];
+  return ['#2fbf71','☁ Dados na nuvem (sincronizados)'];}
+function telaNuvem(m){
+  if(!nv.pronto){app.innerHTML=telaEspera('Conectando ao servidor…');return true;}
+  if(nv.erroFatal){app.innerHTML=telaEspera(nv.erroFatal,'<button class="btn" onclick="location.reload()">Tentar de novo</button>');return true;}
+  if(m){const P=nv.portal;
+    if(!P||P.token!==decodeURIComponent(m[1])){iniciarPortalNuvem();if(!nv.portal){app.innerHTML=telaEspera('Abrindo o portal…');return true;}return telaNuvem(m);}
+    const cab=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">Leilão reverso</div></div>${ferramentas()}</header>`;
+    if(P.erro){app.innerHTML=`${cab}<main><div class="card"><h2>Não foi possível abrir o leilão</h2><p class="muted">${esc(P.erro)}</p><button class="btn sec" onclick="location.reload()">Tentar de novo</button></div></main><footer>${COPY()}</footer>`;return true;}
+    if(P.preview){if(!nv.carregado){app.innerHTML=telaEspera('Carregando dados…');return true;}
+      if(!db.leiloes.some(l=>l.convidados.some(c=>c.token===P.token))){app.innerHTML=`${cab}<main><div class="card"><h2>Convite não encontrado</h2><p class="muted">Este link não pertence a nenhum leilão.</p><button class="btn sec" data-act="painel">← Voltar ao painel</button></div></main><footer>${COPY()}</footer>`;return true;}
+      return false;}
+    if(!P.pub){app.innerHTML=telaEspera('Abrindo o leilão…');return true;}
+    return false;}
+  if(nv.portal)pararPortal();
+  if(nv.inicializado===null){app.innerHTML=telaEspera(nv.erro||'Não foi possível acessar o servidor.','<button class="btn" onclick="location.reload()">Tentar de novo</button>');return true;}
+  if(nv.inicializado===false){renderSetupNuvem();return true;}
+  if(nv.perfil&&!nv.carregado){app.innerHTML=telaEspera('Carregando dados da empresa…');return true;}
+  if(nv.migrarDepois&&nv.carregado){const loc=nv.migrarDepois;nv.migrarDepois=null;migrarLocal(loc,false);toast('Dados deste aparelho enviados para o servidor.');}
+  return false;
+}
+function modalSenha(){
+  return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mSen" style="max-width:420px">
+    <div class="row"><h2 id="mSen" class="sp">Alterar minha senha</h2><button class="btn sm sec" data-act="fecharModal">Fechar</button></div>
+    <p class="small muted">Matrícula <b>${esc(nv.perfil.matricula||'')}</b></p>
+    <form data-form="minhaSenha"><div><label>Senha atual</label><input name="atual" type="password" required autocomplete="current-password"></div>
+    <div><label>Nova senha (mínimo 6)</label><input name="nova" type="password" required minlength="6" autocomplete="new-password"></div>
+    <div><label>Confirme a nova senha</label><input name="nova2" type="password" required minlength="6" autocomplete="new-password"></div>
+    <div class="err" id="senErr"></div><div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn">Salvar nova senha</button></div></form></div></div>`;
+}
+async function minhaSenhaNuvem(form,fd){
+  const err=m=>{const e=document.getElementById('senErr');if(e)e.textContent=m;};
+  const n=fd.get('nova')||'';if(n.length<6)return err('A nova senha precisa ter ao menos 6 caracteres.');if(n!==fd.get('nova2'))return err('As senhas não conferem.');
+  const b=form.querySelector('button.btn');b.disabled=true;
+  try{await trocarMinhaSenha(fd.get('atual')||'',n);ui.minhaSenha=false;render();toast('Senha alterada.');}
+  catch(e){b.disabled=false;err(msgErroFb(e));}
+}
+
 function load(){
+  if(NUVEM)return nv.dbOk?db:migrar({...seedNuvem(),leiloes:[],emails:[],requisicoes:[],precos:[],usuarios:[]});
   try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.materiais)return migrar(d);}catch(e){if(memStore)return migrar(JSON.parse(memStore));}
   return migrar(memStore?JSON.parse(memStore):seed());
 }
 let storageOK=true;
 try{localStorage.setItem(KEY+'_t','1');localStorage.removeItem(KEY+'_t');}catch(e){storageOK=false;}
-function persist(){const s=JSON.stringify(db);memStore=s;try{localStorage.setItem(KEY,s);}catch(e){storageOK=false;}}
-function save(){db.rev=(db.rev||0)+1;persist();sync();}
+function persist(){if(NUVEM)return;const s=JSON.stringify(db);memStore=s;try{localStorage.setItem(KEY,s);}catch(e){storageOK=false;}}
+function save(){db.rev=(db.rev||0)+1;if(NUVEM){nuvemSalvar();return;}persist();sync();}
 /* Sincronização entre abas por postMessage (funciona mesmo quando o navegador bloqueia o armazenamento de arquivos locais) */
 const janelas=[];
 function alvos(){const a=janelas.filter(w=>w&&!w.closed);if(window.opener&&!window.opener.closed)a.push(window.opener);return a;}
 function sync(){alvos().forEach(w=>{try{w.postMessage({app:'leilaoRev',type:'sync',data:db},'*');}catch(e){}});}
 window.addEventListener('message',e=>{
-  const m=e.data;if(!m||m.app!=='leilaoRev')return;
+  const m=e.data;if(NUVEM||!m||m.app!=='leilaoRev')return;
   if(m.type==='req'){if(e.source&&!janelas.includes(e.source))janelas.push(e.source);try{e.source.postMessage({app:'leilaoRev',type:'sync',data:db},'*');}catch(x){}}
   else if(m.type==='sync'&&m.data&&m.data.materiais&&(m.data.rev||0)>=(db.rev||0)){db=m.data;persist();render();}
 });
 function abrirNovaAba(url){const w=window.open(url,'_blank');if(w)janelas.push(w);else toast('O navegador bloqueou a nova aba. Use "Abrir portal".',true);}
-let db=load();persist();
-if(window.opener){try{window.opener.postMessage({app:'leilaoRev',type:'req'},'*');}catch(e){}}
+let db=load();nv.dbOk=true;persist();
+if(!NUVEM&&window.opener){try{window.opener.postMessage({app:'leilaoRev',type:'req'},'*');}catch(e){}}
 let ui={mod:null,tab:'leiloes',view:null,id:null,editForn:null,editMat:null,editGrupo:null,filtroGrupo:''};
 
 function toast(msg,err){const t=document.getElementById('toast');t.textContent=msg;t.className='toast on'+(err?' err':'');clearTimeout(t._h);t._h=setTimeout(()=>t.className='toast',3200);}
@@ -495,7 +897,7 @@ const condTexto=l=>condLinhas(l).map(([k,v])=>`${k}: ${v}`).join('\n');
 const prazoTxt=it=>it.prazo?it.prazo+(it.prazo>1?' dias':' dia'):'a combinar';
 const itMat=it=>it.snap||{...mat(it.mat),grupoNome:grupo(mat(it.mat).grupo).nome};
 const forn=id=>db.fornecedores.find(f=>f.id===id)||{razao:'(fornecedor removido)',email:''};
-const linkPortal=token=>location.href.split('#')[0]+'#portal/'+token;
+const linkPortal=token=>(NUVEM?location.origin+location.pathname:location.href.split('#')[0])+'#portal/'+token;
 
 /* ===================== Regras do leilão ===================== */
 // Rodada visível (revelada). Aberto: sempre 1. Fechado: rodadas já encerradas.
@@ -518,7 +920,8 @@ function limite(l,i,fornId){
   return {lim,motivo};
 }
 function publicar(l){
-  l.status='ativo';l.rodada=1;l.inicio=Date.now();l.fim=Date.now()+l.duracao*60000;
+  l.status='ativo';l.rodada=1;l.inicio=Date.now();const dur=l.duracao*60000;
+  l.fins=l.formato==='aberto'?[l.inicio+dur]:Array.from({length:l.totalRodadas},(_,k)=>l.inicio+dur*(k+1));l.fim=l.fins[0];
   l.convidados.forEach(c=>db.emails.unshift(montarEmail(l,c)));
 }
 function montarEmail(l,c){
@@ -551,7 +954,7 @@ ${db.config.comprador}`;
 }
 function fecharRodada(l){
   if(l.formato==='aberto'||l.rodada>=l.totalRodadas){finalizar(l);}
-  else{l.rodada++;l.fim=Date.now()+l.duracao*60000;}
+  else{const now=Date.now(),d=l.duracao*60000,k=l.rodada-1;if(l.fins)l.fins=l.fins.map((f,j)=>j<k?f:j===k?now:now+d*(j-k));l.rodada++;l.fim=l.fins?l.fins[l.rodada-1]:now+d;}
 }
 /* ===================== Assinatura eletrônica ===================== */
 // SHA-256 em JavaScript puro (funciona offline e em arquivo local)
@@ -591,7 +994,7 @@ function assinarComprador(l){
   l.assinaturaComprador={empresa:c.empresa,cnpj:c.cnpj||'',responsavel:c.responsavel||'',cargo:c.cargo||'',email:c.comprador||'',ts,conteudo,hash:sha256(conteudo)};
   l.hashDoc=sha256(l.id+'|'+ts+'|'+(l.assinaturas||[]).map(a=>a.hash).join('|')+'|'+l.assinaturaComprador.hash);
 }
-function finalizar(l){l.status='encerrado';l.encerradoEm=Date.now();assinar(l);registrarPrecos(l);atualizarReqs(l);}
+function finalizar(l,quando){l.status='encerrado';l.encerradoEm=quando||Date.now();assinar(l);registrarPrecos(l);atualizarReqs(l);}
 /* ===================== Requisições de compra ===================== */
 const REQST={rascunho:['Rascunho','t-rascunho'],enviada:['Aguardando aprovação','t-fechado'],aprovada:['Aprovada','t-ativo'],reprovada:['Reprovada','t-encerrado'],emLeilao:['Em leilão','t-aberto'],atendida:['Atendida','t-ativo'],cancelada:['Cancelada','t-rascunho']};
 const PRIO={baixa:['Baixa','t-rascunho'],normal:['Normal','t-aberto'],alta:['Alta','t-fechado'],urgente:['Urgente','t-encerrado'],emergencial:['🚨 Emergencial','t-emerg']};
@@ -622,7 +1025,9 @@ const SKEY='leilaoReverso_sessao';
 let sessao=(()=>{try{return JSON.parse(sessionStorage.getItem(SKEY))||{};}catch(e){return {};}})();
 const salvarSessao=()=>{try{sessionStorage.setItem(SKEY,JSON.stringify(sessao));}catch(e){}};
 const hashSenha=(salt,senha)=>sha256('lr|'+salt+'|'+senha);
-function usuarioAtual(mod){const id=sessao[mod||ui.mod];const u=id&&db.usuarios.find(x=>x.id===id&&x.ativo!==false);return u||null;}
+function usuarioAtual(mod){const id=sessao[mod||ui.mod];
+  if(NUVEM){const P=nv.perfil;if(!P||!id||id!==(P.pid||P.uid))return null;if(!nv.carregado)return {...P,id:P.pid||P.uid};const u=db.usuarios.find(x=>x.uid===P.uid);return u&&u.ativo!==false?u:null;}
+  const u=id&&db.usuarios.find(x=>x.id===id&&x.ativo!==false);return u||null;}
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
@@ -757,7 +1162,7 @@ function registrarPrecos(l){
   if(l.precosOk)return;db.precos=db.precos||[];
   const r=rodadaVisivel(l),ts=l.encerradoEm||Date.now();
   l.itens.forEach((it,i)=>{const b=ranking(l,i,r)[0];if(!b||!it.mat)return;
-    db.precos.push({id:uid(),mat:it.mat,valor:b.valor,ts,fornId:b.forn,forn:forn(b.forn).razao,leilao:l.id,origem:l.titulo,qtd:it.qtd,prazo:it.prazo||null,origemTipo:'leilao'});});
+    db.precos.push({id:l.id+'_'+i,mat:it.mat,valor:b.valor,ts,fornId:b.forn,forn:forn(b.forn).razao,leilao:l.id,origem:l.titulo,qtd:it.qtd,prazo:it.prazo||null,origemTipo:'leilao'});});
   l.precosOk=true;
 }
 const historico=matId=>(db.precos||[]).filter(p=>p.mat===matId).sort((a,b)=>a.ts-b.ts);
@@ -818,6 +1223,7 @@ function verificarCodigo(txt){
   return false;
 }
 function processTimers(){
+  if(NUVEM)return processTimersNuvem();
   let ch=false;
   db.leiloes.forEach(l=>{if(l.status==='ativo'&&Date.now()>=l.fim){fecharRodada(l);ch=true;}if(l.status==='encerrado'&&(!l.assinaturas||!l.assinaturaComprador)){assinar(l);ch=true;}if(l.status==='encerrado'&&!l.precosOk){registrarPrecos(l);ch=true;}if(l.status==='encerrado'&&(db.requisicoes||[]).some(r=>r.leilaoId===l.id&&r.status==='emLeilao')){atualizarReqs(l);ch=true;}});
   if(ch){save();render();}
@@ -833,9 +1239,12 @@ function render(){
   const keep={},act=document.activeElement?.dataset?.k;
   document.querySelectorAll('[data-k]').forEach(el=>keep[el.dataset.k]=el.value);
   const m=location.hash.match(/^#portal\/(.+)$/);
-  if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();
+  if(NUVEM&&telaNuvem(m)){}
+  else if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();
     if(ui.mod&&usuarioAtual()){document.querySelectorAll('main [data-act]').forEach(el=>{const p=PERM_ACT[el.dataset.act];if(p&&!can(p))el.style.display='none';});
       document.querySelectorAll('main form[data-form]').forEach(f=>{const p=FORM_PERM[f.dataset.form];if(p&&!can(p)){f.style.display='none';const c=f.closest('.card');if(c&&!c.querySelector('table'))c.style.display='none';}});}}
+  if(NUVEM)document.querySelectorAll('[data-act="demo"],[data-act="reset"]').forEach(el=>el.remove());
+  if(ui.minhaSenha&&NUVEM&&nv.perfil)app.insertAdjacentHTML('beforeend',modalSenha());
   if(ui.instalar)app.insertAdjacentHTML('beforeend',modalInstalar());
   if(PWA.novaVersao)app.insertAdjacentHTML('beforeend','<div class="upd" role="status">Nova versão do app disponível. <button class="btn sm okb" data-act="atualizarApp">Atualizar</button></div>');
   document.querySelectorAll('[data-k]').forEach(el=>{if(keep[el.dataset.k]!=null)el.value=keep[el.dataset.k];if(el.dataset.k===act)el.focus();});
@@ -930,8 +1339,8 @@ function renderSetup(){
 function renderLogin(mod){
   const nome=mod==='req'?'Requisição de Compras':'Leilão Reverso';
   app.innerHTML=`<div class="auth"><div class="box"><div class="ic">${svg(mod==='req'?'requisicoes':'leiloes')}</div><h1>${nome}</h1>
-    <p class="small muted" style="margin:0">Entre com seu usuário e senha para acessar este módulo.</p>
-    <form data-form="login" data-mod="${mod}"><div><label>Usuário</label><input name="login" required autocomplete="username" data-k="lg_user"></div>
+    <p class="small muted" style="margin:0">Entre com ${NUVEM?'sua <b>matrícula</b>':'seu usuário'} e senha para acessar este módulo.</p>
+    <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'inputmode="numeric" placeholder="Sua matrícula (cadastro do SST)"':''}></div>
     <div><label>Senha</label><input name="senha" type="password" required autocomplete="current-password"></div>
     <div class="err" id="authErr">${ui.loginErr?esc(ui.loginErr):''}</div>
     <div class="row"><button type="button" class="btn sec" data-act="inicio">← Início</button><span class="sp"></span><button class="btn">Entrar</button></div></form><div class="copy">${COPY()}</div></div></div>`;
@@ -942,9 +1351,9 @@ function vUsuarios(){
   const me=usuarioAtual();
   const form=(ed||novo)?`<div class="card" id="userForm" style="border-color:var(--pri)"><h2>${novo?'Novo usuário':'Editar usuário · '+esc(ed.nome)}</h2>
     <form data-form="usuario" data-id="${ed?ed.id:''}"><div class="grid">
-      <div><label>Nome completo *</label><input name="nome" required value="${esc(ed?ed.nome:'')}"></div>
-      <div><label>Usuário (login) *</label><input name="login" required value="${esc(ed?ed.login:'')}" autocomplete="off"></div>
-      <div><label>Funcionário (SST)</label><select name="funcId" data-k="u_func"><option value="">— não vinculado —</option>${(db.funcionarios||[]).filter(f=>!f.removidoSst).sort((a,b)=>a.nome.localeCompare(b.nome)).map(f=>`<option value="${f.id}" data-nome="${esc(f.nome)}" data-email="${esc(f.email||'')}" ${ed&&ed.funcId===f.id?'selected':''}>${esc(f.nome)}${f.matricula?' · '+esc(f.matricula):''}${f.ativo?'':' (inativo)'}</option>`).join('')}</select></div>
+      ${NUVEM?'':`<div><label>Nome completo *</label><input name="nome" required value="${esc(ed?ed.nome:'')}"></div>
+      <div><label>Usuário (login) *</label><input name="login" required value="${esc(ed?ed.login:'')}" autocomplete="off"></div>`}
+      <div${NUVEM?' style="grid-column:1/-1"':''}><label>Funcionário (SST)${NUVEM?' * — o login é a matrícula':''}</label><select name="funcId" data-k="u_func" ${NUVEM?'required':''}><option value="">${NUVEM?'Selecione o funcionário…':'— não vinculado —'}</option>${(db.funcionarios||[]).filter(f=>!f.removidoSst&&(!NUVEM||(f.matricula&&(f.ativo||(ed&&ed.funcId===f.id))))).sort((a,b)=>a.nome.localeCompare(b.nome)).map(f=>`<option value="${f.id}" data-nome="${esc(f.nome)}" data-email="${esc(f.email||'')}" ${ed&&ed.funcId===f.id?'selected':''}>${esc(f.nome)}${f.matricula?' · '+esc(f.matricula):''}${f.ativo?'':' (inativo)'}</option>`).join('')}</select></div>
       <div><label>E-mail</label><input name="email" type="email" value="${esc(ed?ed.email||'':'')}"></div>
       <div><label>Perfil *</label><select name="perfil">${Object.entries(PERFIS).map(([k,[t]])=>`<option value="${k}" ${(ed?ed.perfil:'usuario')===k?'selected':''}>${t}</option>`).join('')}</select></div>
       <div><label>${novo?'Senha * (mín. 6)':'Nova senha (deixe em branco para manter)'}</label><input name="senha" type="password" ${novo?'required':''} minlength="6" autocomplete="new-password"></div>
@@ -955,8 +1364,8 @@ function vUsuarios(){
     </div><p class="small muted">O Administrador sempre acessa os dois módulos com todas as permissões. Requisições com prioridade <b>Emergencial</b> só seguem para compra com a aprovação de um <b>Gestor</b> (ou do Administrador).</p>
     <div class="row"><button class="btn">${novo?'Criar usuário':'Salvar alterações'}</button><button type="button" class="btn sec" data-act="cancelUser">Cancelar</button></div></form></div>`:'';
   return `${form}<div class="card"><div class="row"><h2 class="sp" style="margin:0">Usuários (${db.usuarios.length})</h2><button class="btn" data-act="novoUser">+ Novo usuário</button></div>
-    <div class="tw" style="margin-top:10px"><table><thead><tr><th>Nome</th><th>Login</th><th>Perfil</th><th>Módulos</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
-    ${db.usuarios.map(u=>`<tr style="${u.ativo===false?'opacity:.55':''}"><td><b>${esc(u.nome)}</b>${me&&me.id===u.id?' <span class="small muted">(você)</span>':''}<div class="small muted">${esc(u.email||'')}${u.funcId&&funcPorId(u.funcId)?` · func. ${esc(funcPorId(u.funcId).matricula||funcPorId(u.funcId).nome)}${funcPorId(u.funcId).ativo?'':' <span class="lose">(inativo)</span>'}`:''}</div></td><td>${esc(u.login)}</td>
+    <div class="tw" style="margin-top:10px"><table><thead><tr><th>Nome</th><th>${NUVEM?'Matrícula':'Login'}</th><th>Perfil</th><th>Módulos</th><th>Último acesso</th><th>Situação</th><th></th></tr></thead><tbody>
+    ${db.usuarios.map(u=>`<tr style="${u.ativo===false?'opacity:.55':''}"><td><b>${esc(u.nome)}</b>${me&&me.id===u.id?' <span class="small muted">(você)</span>':''}<div class="small muted">${esc(u.email||'')}${u.funcId&&funcPorId(u.funcId)?` · func. ${esc(funcPorId(u.funcId).matricula||funcPorId(u.funcId).nome)}${funcPorId(u.funcId).ativo?'':' <span class="lose">(inativo)</span>'}`:''}</div></td><td>${esc(NUVEM?u.matricula:u.login)}</td>
       <td><span class="tag ${PERFIS[u.perfil][1]}">${PERFIS[u.perfil][0]}</span>${u.gestor?' <span class="tag t-gestor">Gestor</span>':''}</td>
       <td class="small">${u.perfil==='admin'?'Todos':[u.modulos?.req?'Requisição':'',u.modulos?.leilao?'Leilão':''].filter(Boolean).join(' · ')||'<span class="lose">nenhum</span>'}</td>
       <td class="small">${u.ultimoAcesso?new Date(u.ultimoAcesso).toLocaleString('pt-BR'):'—'}</td><td>${u.ativo===false?'<span class="tag t-encerrado">inativo</span>':'<span class="tag t-ativo">ativo</span>'}</td>
@@ -971,7 +1380,7 @@ function vUsuarios(){
 }
 
 function renderHome(){
-  if(!db.usuarios.length)return renderSetup();
+  if(!NUVEM&&!db.usuarios.length)return renderSetup();
   const ativos=db.leiloes.filter(l=>l.status==='ativo').length,pend=db.requisicoes.filter(r=>r.status==='enviada').length,aprov=db.requisicoes.filter(r=>r.status==='aprovada').length;
   const abertas=db.requisicoes.filter(r=>['rascunho','enviada','aprovada','emLeilao'].includes(r.status)).length;
   app.innerHTML=`<div class="home"><div class="home-top"><div class="row"><div class="sp"><div class="brand" style="padding:0;border:0"><div class="logo"><i>${svg('leiloes')}</i><span>Partner Compras<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${esc(db.config.empresa)}</span></span></div></div></div>${ferramentas()}</div>
@@ -986,11 +1395,11 @@ function renderHome(){
         <div class="stats">${aprov?`<span class="live">${aprov} requisição(ões) para comprar</span>`:''}<span>${ativos} leilão(ões) ativo(s)</span><span>${db.fornecedores.length} fornecedores</span>${usuarioAtual('leilao')?`<span>🔓 ${esc(usuarioAtual('leilao').nome)}</span>`:'<span>🔒 requer login</span>'}</div>
         <div class="go">Acessar módulo →</div></button>
     </div>
-    <div class="home-foot"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${storageOK?'#2fbf71':'#e0a030'}"></span>${storageOK?'Dados salvos neste navegador':'Dados só nesta aba — exporte uma cópia em Configurações'}
+    <div class="home-foot"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba — exporte uma cópia em Configurações'}
       <span class="sp"></span>${PWA.instalado?'<span class="small">✔ App instalado</span>':'<button class="btn sm" data-act="instalar">⬇ Instalar app (PC, celular ou tablet)</button>'}<button class="btn sm sec" data-act="modulo" data-v="leilao" data-tab="config">Configurações</button></div><div class="copy" style="margin-top:auto">${COPY()}</div></div>`;
 }
 function renderAdmin(){
-  if(!ui.mod||!db.usuarios.length)return renderHome();
+  if(!ui.mod||(!NUVEM&&!db.usuarios.length))return renderHome();
   const me=usuarioAtual();if(!me||!temModulo(me,ui.mod))return renderLogin(ui.mod);
   if(TAB_PERM[ui.tab]&&!can(TAB_PERM[ui.tab])&&ui.mod==='leilao'){const t=['pendentes','leiloes','materiais'].find(x=>!TAB_PERM[x]||can(TAB_PERM[x]));ui.tab=t;}
   const ativos=db.leiloes.filter(l=>l.status==='ativo').length;
@@ -1028,7 +1437,7 @@ function renderAdmin(){
       <small>${esc(db.config.empresa)}</small>
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
-    <div class="sfoot"><div><span class="dot" style="background:${storageOK?'#2fbf71':'#e0a030'}"></span>${storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
+    <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
   const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
@@ -1054,7 +1463,7 @@ function renderAdmin(){
     <div class="topbar"><button class="menuBtn" data-act="menu" aria-label="Abrir menu">☰</button><div><div class="crumb">${crumb}</div><h1>${titulo}</h1></div>${ferramentas()}
       <div class="ubox"><div class="av" title="${esc(me.nome)}">${esc(me.nome.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join(''))}</div>
         <div class="un"><b>${esc(me.nome)}</b><span>${PERFIS[me.perfil][0]}${me.gestor?' · Gestor':''}</span></div>
-        <button class="btn sm sec" data-act="sair" title="Sair deste módulo">Sair</button></div></div>
+        ${NUVEM?'<button class="btn sm sec" data-act="minhaSenha" title="Alterar minha senha" aria-label="Alterar minha senha">🔑</button>':''}<button class="btn sm sec" data-act="sair" title="Sair deste módulo">Sair</button></div></div>
     <main>${body}</main><div class="copy">${COPY()}</div></div></div>`;
 }
 
@@ -1109,7 +1518,7 @@ function vConfig(){
     <p class="small muted">Esses dados entram na assinatura eletrônica do comprador, gerada automaticamente quando cada leilão termina.</p>
     <div class="row" style="margin-top:12px"><button class="btn">Salvar</button><span class="sp"></span>
     <button type="button" class="btn sec sm" data-act="export">Exportar dados (JSON)</button>
-    <button type="button" class="btn sec sm" data-act="import">Importar dados</button>
+    <button type="button" class="btn sec sm" data-act="import">${NUVEM?'Enviar dados de um backup (JSON)':'Importar dados'}</button>
     <button type="button" class="btn dan sm" data-act="reset">Apagar tudo</button></div></form></div>
   <div class="card"><h2>Verificar assinatura</h2><p class="small muted" style="margin-top:0">Digite o código de verificação impresso no PDF (ou o código do documento) para confirmar que ele foi emitido por este sistema e não foi alterado.</p>
     <div class="row"><input data-k="verif" placeholder="XXXX-XXXX-XXXX-XXXX" style="max-width:300px;font-family:Consolas,monospace"><button class="btn" data-act="verificar">Verificar</button></div>
@@ -1395,7 +1804,7 @@ function vDetalhe(l){
 /* ===================== Ata em PDF ===================== */
 // fornId: quando informado, gera o comprovante do fornecedor (concorrentes anônimos)
 function gerarPDF(l,fornId){
-  if(!l.assinaturas||!l.assinaturaComprador){assinar(l);save();}
+  if(!(NUVEM&&nv.portal&&!nv.portal.preview)&&(!l.assinaturas||!l.assinaturaComprador)){assinar(l);save();}
   const r=rodadaVisivel(l),res=resumo(l),agora=new Date().toLocaleString('pt-BR'),sup=!!fornId;
   const anon={};let n=0;l.convidados.forEach(c=>{if(c.forn!==fornId)anon[c.forn]='Concorrente '+(++n);});
   const nome=fid=>!sup||fid===fornId?forn(fid).razao:(anon[fid]||'Concorrente');
@@ -1420,7 +1829,7 @@ function gerarPDF(l,fornId){
     :`<div>Valor total adjudicado<b>${fmt(res.total)}</b></div>${res.teto?`<div>Valor de referência (teto)<b>${fmt(res.teto)}</b></div><div>Economia obtida<b>${fmt(res.eco)} (${(res.eco/res.teto*100).toFixed(1)}%)</b></div>`:''}<div>Itens<b>${l.itens.length}</b></div>`;
   const sigs=(l.assinaturas||[]).map(a=>{const proprio=!sup||a.forn===fornId;
     return `<div class="sig"><div class="sigh">✔ ASSINADO ELETRONICAMENTE · VENCEDOR</div>
-      <b>${esc(proprio?a.razao:nome(a.forn))}</b><br>${proprio&&a.cnpj?'CNPJ '+esc(a.cnpj)+'<br>':''}${proprio&&a.email?esc(a.email)+'<br>':''}
+      <b>${esc(proprio?(a.razao||forn(a.forn).razao):nome(a.forn))}</b><br>${proprio&&a.cnpj?'CNPJ '+esc(a.cnpj)+'<br>':''}${proprio&&a.email?esc(a.email)+'<br>':''}
       Itens adjudicados: ${a.itens.map(x=>x+1).join(', ')} · Valor: ${proprio||!sup?fmt(a.total):'—'}<br>
       Data/hora: ${new Date(a.ts).toLocaleString('pt-BR')}<br>
       Código de verificação: <span class="code">${codigo(a.hash)}</span><br><span class="hash">SHA-256: ${a.hash}</span>
@@ -1467,7 +1876,7 @@ function gerarPDF(l,fornId){
 }
 
 /* ===================== Portal do fornecedor ===================== */
-const voltarBtn=()=>`<button class="btn sm sec" style="margin-left:8px;background:transparent;color:#fff;border-color:#8fa0c4" data-act="painel">← Painel da empresa (demonstração)</button>`;
+const voltarBtn=()=>NUVEM&&!(nv.portal&&nv.portal.preview)?'':`<button class="btn sm sec" style="margin-left:8px;background:transparent;color:#fff;border-color:#8fa0c4" data-act="painel">← Painel da empresa${NUVEM?'':' (demonstração)'}</button>`;
 function renderPortal(token){
   let l,c;
   for(const x of db.leiloes){const y=x.convidados.find(k=>k.token===token);if(y){l=x;c=y;break;}}
@@ -1511,7 +1920,7 @@ function renderPortal(token){
   }).join('');
 
   const meus=l.lances.filter(b=>b.forn===f.id).slice().reverse();
-  app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">${esc(f.razao)} · convite de ${esc(db.config.empresa)}</div></div>${ferramentas()}${voltarBtn()}</header><main>
+  app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">${esc(f.razao)} · convite de ${esc(db.config.empresa)}</div></div>${ferramentas()}${voltarBtn()}</header><main>${NUVEM&&nv.portal&&nv.portal.preview?'<div class="note warn" style="margin-bottom:14px">👁 Modo visualização: você está conectado como usuário da empresa. Os lances só podem ser dados pelo fornecedor, no aparelho dele, pelo link do convite.</div>':''}
   <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">${esc(l.titulo)}</h2><div style="margin-top:6px"><span class="tag t-${l.formato}">${aberto?'Inglês aberto':'Fechado · '+l.totalRodadas+' rodada(s)'}</span> <span class="tag t-${l.status}">${l.status}</span></div></div>
     ${l.status==='ativo'?`<div style="text-align:right"><div class="small muted">${aberto?'Encerra em':'Fim da rodada '+l.rodada}</div><div class="cd" style="font-size:24px" data-fim="${l.fim}">${countdown(l.fim)}</div></div>`:''}
     ${l.status==='encerrado'?`<button class="btn okb" data-act="pdfForn" data-t="${esc(token)}">📄 Gerar PDF do resultado</button>`:''}</div>
@@ -1526,6 +1935,7 @@ function renderPortal(token){
 
 /* ===================== Ações ===================== */
 function darLance(token,i,raw){
+  if(NUVEM)return lanceNuvem(token,i,raw);
   const l=db.leiloes.find(x=>x.convidados.some(c=>c.token===token));if(!l)return;
   const c=l.convidados.find(k=>k.token===token);
   if(l.status!=='ativo'||Date.now()>=l.fim)return toast('O prazo para lances terminou.',true);
@@ -1536,7 +1946,7 @@ function darLance(token,i,raw){
   l.lances.push({id:uid(),forn:c.forn,item:i,valor:v,rodada:l.rodada,ts:Date.now()});
   const ci=document.querySelector(`[data-k="cod_${l.id}_${i}"]`);if(ci&&ci.value.trim()!==codF(l,c.forn,i))salvarCod(l,c.forn,i,ci.value);
   let msg=l.formato==='aberto'?'Lance registrado — você está liderando este item.':'Proposta lacrada registrada.';
-  if(l.formato==='aberto'&&l.prorroga>0&&l.fim-Date.now()<l.prorroga*60000){l.fim=Date.now()+l.prorroga*60000;msg+=` Leilão prorrogado por ${l.prorroga} min.`;}
+  if(l.formato==='aberto'&&l.prorroga>0&&l.fim-Date.now()<l.prorroga*60000){l.fim=Date.now()+l.prorroga*60000;if(l.fins)l.fins[0]=l.fim;msg+=` Leilão prorrogado por ${l.prorroga} min.`;}
   save();
   const inp=document.querySelector(`[data-k="v_${l.id}_${i}"]`);if(inp)inp.value='';
   render();toast(msg);
@@ -1568,7 +1978,7 @@ document.addEventListener('click',e=>{
     case 'novo':ui.view='novo';break;
     case 'novoMenu':ui={...ui,tab:'leiloes',view:'novo',id:null,prefill:null};break;
     case 'instalar':return instalarApp();
-    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;break;
+    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;ui.minhaSenha=false;break;
     case 'atualizarApp':if(PWA.novaVersao)PWA.novaVersao.postMessage('partner-compras:atualizar');return;
     case 'tema':tema=tema==='dark'?'light':'dark';try{localStorage.setItem(TKEY,tema);}catch(e){}aplicarTema();render();return;
     case 'tela':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('O navegador não permitiu a tela cheia. Use F11.',true));return;
@@ -1579,11 +1989,12 @@ document.addEventListener('click',e=>{
     case 'voltarReq':ui={...ui,tab:ui.mod==='leilao'?'pendentes':'requisicoes',view:null,id:null,reqDraft:null};break;
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
     case 'reqAprov':ui={...ui,tab:'requisicoes',view:null,id:null,reqFiltro:'enviada'};window.scrollTo(0,0);break;
-    case 'sair':delete sessao[ui.mod];salvarSessao();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;
+    case 'minhaSenha':ui.minhaSenha=true;break;
+    case 'sair':if(NUVEM){sairNuvem();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;}delete sessao[ui.mod];salvarSessao();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;
     case 'novoUser':ui.editUser='novo';render();document.getElementById('userForm')?.scrollIntoView({behavior:'smooth'});return;
     case 'editUser':ui.editUser=el.dataset.id;render();document.getElementById('userForm')?.scrollIntoView({behavior:'smooth'});return;
     case 'cancelUser':ui.editUser=null;break;
-    case 'toggleUser':{const u=db.usuarios.find(x=>x.id===el.dataset.id);if(!u)break;
+    case 'toggleUser':{const u=db.usuarios.find(x=>x.id===el.dataset.id);if(!u)break;if(NUVEM){alternarUsuarioNuvem(u);return;}
       if(u.ativo!==false&&u.perfil==='admin'&&db.usuarios.filter(x=>x.perfil==='admin'&&x.ativo!==false).length<2)return toast('É preciso manter ao menos um Administrador ativo.',true);
       u.ativo=u.ativo===false;save();toast(u.ativo?'Usuário ativado.':'Usuário desativado.');break;}
     case 'matrizPadrao':if(!can('usuarios'))return;if(confirm('Restaurar a matriz de acesso padrão?')){db.matriz=matrizPadrao();save();}break;
@@ -1666,24 +2077,26 @@ document.addEventListener('click',e=>{
     case 'lance':{const inp=document.querySelector(`[data-k^="v_"][data-k$="_${el.dataset.i}"]`);return darLance(el.dataset.t,+el.dataset.i,inp?inp.value:'');}
     case 'export':{const b=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const x=document.createElement('a');x.href=URL.createObjectURL(b);x.download='leilao-reverso-dados.json';x.click();return;}
     case 'import':document.getElementById('importFile').click();return;
-    case 'reset':if(confirm('Apagar todos os dados e recomeçar com exemplos?')){db=seed();save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:null,id:null};}break;
+    case 'reset':if(NUVEM)return;if(confirm('Apagar todos os dados e recomeçar com exemplos?')){db=seed();save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:null,id:null};}break;
   }
   render();
 });
 
 document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k==='funcQ'){ui.funcQ=e.target.value;render();}
   if(e.target.dataset&&e.target.dataset.k==='rq_busca'&&ui.reqDraft){ui.reqDraft.busca=e.target.value;filtrarMatsReq();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&ui.instalar){ui.instalar=false;render();return;}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.instalar||ui.minhaSenha)){ui.instalar=false;ui.minhaSenha=false;render();return;}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('.bidbox input')){e.preventDefault();e.target.parentElement.querySelector('button').click();}
 });
 document.addEventListener('change',e=>{
   if(e.target.name==='formato'&&e.target.form)e.target.form.dataset.fmt=e.target.value;
   if(e.target.name==='grupo'&&e.target.form){const o=e.target.selectedOptions[0];e.target.form.dataset.ca=o&&o.dataset.ca==='1'?'1':'0';}
+  if(e.target.dataset.cod!=null&&e.target.dataset.t&&NUVEM){salvarCodNuvem(+e.target.dataset.cod,e.target.value);return;}
   if(e.target.dataset.cod!=null&&e.target.dataset.t){db=load();const t=e.target.dataset.t,l=db.leiloes.find(x=>x.convidados.some(c=>c.token===t));
     if(!l||l.status==='encerrado')return toast('Leilão encerrado: o código não pode mais ser alterado.',true);
     salvarCod(l,l.convidados.find(c=>c.token===t).forn,+e.target.dataset.cod,e.target.value);save();
     let sp=e.target.nextElementSibling;if(!sp){sp=document.createElement('span');e.target.after(sp);}sp.className='small';sp.style.color='var(--ok)';sp.textContent=e.target.value.trim()?'✔ salvo':'';toast(e.target.value.trim()?'Código do produto salvo.':'Código removido.');return;}
+  if(e.target.id==='stEmp'){const o=e.target.selectedOptions[0],f=e.target.form;if(o&&o.value!==undefined&&f){if(o.value)f.matricula.value=o.value;if(o.dataset.nome)f.nome.value=o.dataset.nome;}return;}
   if(e.target.id==='filtroGrupo'){ui.filtroGrupo=e.target.value;render();}
   if(e.target.classList.contains('calchk')){if(!podeCalendario()){e.target.checked=!e.target.checked;return toast('Somente Administrador e Master alteram o calendário.',true);}
     db=load();db.calCat=db.calCat||{};const k=e.target.dataset.sem,gid=e.target.dataset.g;const arr=new Set(db.calCat[k]||[]);
@@ -1695,7 +2108,7 @@ document.addEventListener('change',e=>{
     render();return;}
   if(e.target.id==='rqMat'){atualizarTamReq();return;}
   if(e.target.classList.contains('mxchk')){if(!can('usuarios'))return;db=load();mtz()[e.target.dataset.pf][e.target.dataset.perm]=e.target.checked;save();toast('Matriz de acesso atualizada.');render();return;}
-  if(e.target.dataset&&e.target.dataset.k==='u_func'){const o=e.target.selectedOptions[0],fm=e.target.form;if(o&&o.value&&fm){if(!fm.nome.value)fm.nome.value=o.dataset.nome;if(!fm.email.value&&o.dataset.email)fm.email.value=o.dataset.email;}}
+  if(e.target.dataset&&e.target.dataset.k==='u_func'){const o=e.target.selectedOptions[0],fm=e.target.form;if(o&&o.value&&fm){if(fm.nome&&!fm.nome.value)fm.nome.value=o.dataset.nome;if(fm.email&&!fm.email.value&&o.dataset.email)fm.email.value=o.dataset.email;}}
   if(e.target.dataset&&e.target.dataset.k==='rq_func'){const o=e.target.selectedOptions[0],st=document.querySelector('[data-k=rq_setor]');if(o&&st&&o.dataset.setor)st.value=o.dataset.setor;}
   if(e.target.classList.contains('funcall'))document.querySelectorAll('.funcsel').forEach(c=>c.checked=e.target.checked);
   if(e.target.classList.contains('reqall'))document.querySelectorAll('.reqsel').forEach(c=>c.checked=e.target.checked);
@@ -1714,7 +2127,7 @@ document.getElementById('funcFile').addEventListener('change',e=>{
 });
 document.getElementById('importFile').addEventListener('change',e=>{
   const file=e.target.files[0];if(!file)return;const rd=new FileReader();
-  rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.materiais||!d.leiloes)throw 0;db=d;save();render();toast('Dados importados.');}catch(x){toast('Arquivo inválido.',true);}};
+  rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.materiais||!d.leiloes)throw 0;if(NUVEM){if(!confirm('Enviar para o servidor os dados deste backup? Itens já existentes (mesmo código interno) são mantidos.'))return;migrarLocal(migrar(d),false);render();toast('Dados do backup enviados ao servidor.');return;}db=d;save();render();toast('Dados importados.');}catch(x){toast('Arquivo inválido.',true);}};
   rd.readAsText(file);e.target.value='';
 });
 
@@ -1722,6 +2135,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();const form=e.target,fd=new FormData(form),t=form.dataset.form;db=load();
   if(FORM_PERM[t]&&!can(FORM_PERM[t]))return toast('Seu perfil não tem permissão para esta ação.',true);
   const g0=k=>(fd.get(k)||'').toString().trim();
+  if(NUVEM){if(t==='setupNuvem')return setupNuvem(form,fd);if(t==='login')return loginNuvem(form,fd);if(t==='usuario')return salvarUsuarioNuvem(form,fd);if(t==='minhaSenha')return minhaSenhaNuvem(form,fd);if(t==='setup')return;}
   if(t==='sstcfg'){db.config.sst={projectId:g0('projectId')||SST_PADRAO.projectId,apiKey:g0('apiKey')||SST_PADRAO.apiKey,doc:g0('doc')||SST_PADRAO.doc};save();toast('Integração com o SST salva.');return render();}
   if(t==='setup'){if(db.usuarios.length)return render();
     const err=m=>{document.getElementById('authErr').textContent=m;};
@@ -1790,7 +2204,7 @@ document.addEventListener('submit',e=>{
   render();
 });
 
-window.addEventListener('storage',e=>{if(e.key===KEY){db=load();render();}});
+window.addEventListener('storage',e=>{if(!NUVEM&&e.key===KEY){db=load();render();}});
 window.addEventListener('hashchange',render);
 document.addEventListener('fullscreenchange',render);
 /* Dica (tooltip) dos gráficos */
@@ -1801,7 +2215,7 @@ document.addEventListener('mousemove',e=>{if(ctip.style.opacity!=='1')return;con
 window.addEventListener('storage',e=>{if(e.key===TKEY&&e.newValue){tema=e.newValue;aplicarTema();render();}});
 setInterval(()=>{processTimers();document.querySelectorAll('[data-fim]').forEach(el=>el.textContent=countdown(+el.dataset.fim));},1000);
 (()=>{const q=new URLSearchParams(location.search).get('modulo');if(q==='req'||q==='leilao'){ui.mod=q;ui.tab=q==='req'?'requisicoes':'leiloes';}})();
-render();
+if(NUVEM)iniciarNuvem();else render();
 </script>
 </body>
 </html>
