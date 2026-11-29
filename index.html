@@ -544,7 +544,7 @@ function checarFuncionarioAtivo(){
 }
 async function sairNuvem(){
   delete sessao[ui.mod];salvarSessao();
-  if(!Object.keys(sessao).length){try{await nv.F.signOut(nv.F.auth);}catch(e){}}
+  if(!Object.keys(sessao).length&&!bioDoUsuario()){try{await nv.F.signOut(nv.F.auth);}catch(e){}}
 }
 // cria a conta de login sem desconectar o administrador (app secundário)
 async function criarConta(mat,senha){
@@ -742,14 +742,74 @@ function telaNuvem(m){
   if(nv.migrarDepois&&nv.carregado){const loc=nv.migrarDepois;nv.migrarDepois=null;migrarLocal(loc,false);toast('Dados deste aparelho enviados para o servidor.');}
   return false;
 }
+/* ---------- Entrada por biometria (digital / rosto) neste aparelho ---------- */
+// Usa o sensor do próprio aparelho (WebAuthn). A biometria nunca sai do aparelho; ela desbloqueia a sessão
+// do usuário que já entrou uma vez com matrícula e senha neste aparelho.
+const BIO_KEY='partnerCompras_bio',BIO_NAO='partnerCompras_bioNao';
+const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const deB64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
+function bioReg(){try{return JSON.parse(localStorage.getItem(BIO_KEY))||null;}catch(e){return null;}}
+function bioSalvar(v){try{if(v)localStorage.setItem(BIO_KEY,JSON.stringify(v));else localStorage.removeItem(BIO_KEY);}catch(e){}}
+async function bioChecar(){
+  try{nv.bioOk=!!(window.PublicKeyCredential&&PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());}catch(e){nv.bioOk=false;}
+  render();
+}
+const bioDoUsuario=()=>{const b=bioReg();return !!(b&&nv.perfil&&b.uid===nv.perfil.uid);};
+// pode entrar por biometria: aparelho com registro do mesmo usuário ainda conectado
+const bioPronto=()=>{const b=bioReg();return !!(NUVEM&&nv.bioOk&&b&&nv.user&&!nv.user.isAnonymous&&nv.user.uid===b.uid);};
+function nomeAparelho(){const p=plataforma();return {android:'celular Android',tablet:'tablet Android',iphone:'iPhone',ipad:'iPad',windows:'computador Windows',mac:'Mac',linux:'computador'}[p]||'aparelho';}
+async function bioAtivar(){
+  if(!nv.perfil)return;
+  try{
+    const P=nv.perfil,cred=await navigator.credentials.create({publicKey:{
+      challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Partner Compras',id:location.hostname},
+      user:{id:new TextEncoder().encode(P.uid),name:'Matrícula '+(P.matricula||''),displayName:P.nome||'Usuário'},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},
+      timeout:60000,attestation:'none'}});
+    bioSalvar({uid:P.uid,pid:P.pid||P.uid,matricula:P.matricula||'',nome:P.nome||'',cred:b64u(cred.rawId),em:Date.now(),aparelho:nomeAparelho()});
+    try{localStorage.removeItem(BIO_NAO);}catch(e){}
+    toast('Biometria ativada. Na próxima vez, entre com a digital ou o rosto.');render();
+  }catch(e){toast(e&&e.name==='NotAllowedError'?'Biometria cancelada.':'Não foi possível ativar a biometria neste aparelho.',true);}
+}
+function bioDesativar(){bioSalvar(null);toast('Entrada por biometria desativada neste aparelho.');render();}
+async function bioEntrar(mod){
+  const b=bioReg();if(!b)return;
+  if(!bioPronto()){toast('A sessão deste aparelho expirou. Entre uma vez com matrícula e senha; a biometria continua ativada.',true);return;}
+  try{
+    const a=await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+      allowCredentials:[{type:'public-key',id:deB64u(b.cred)}],userVerification:'required',timeout:60000}});
+    const flags=new Uint8Array(a.response.authenticatorData)[32];
+    if(!(flags&0x04))return toast('A biometria não foi confirmada.',true);
+    const F=nv.F,p=await F.getDoc(fD('usuarios',b.uid));
+    if(!p.exists()||p.data().ativo===false){bioSalvar(null);try{await F.signOut(F.auth);}catch(e){}render();return toast('Usuário desativado. Fale com o administrador.',true);}
+    const u={...p.data(),uid:b.uid,id:p.data().pid||b.uid};
+    if(!temModulo(u,mod))return toast('Seu usuário não tem acesso a este módulo.',true);
+    nv.perfil={...(nv.perfil||{}),...u};if(!nv.raw)iniciarStaff();
+    sessao[mod]=u.id;salvarSessao();F.updateDoc(fD('usuarios',b.uid),{ultimoAcesso:Date.now()}).catch(()=>{});
+    toast('Bem-vindo(a), '+String(u.nome||'').split(' ')[0]+'!');render();
+  }catch(e){toast(e&&e.name==='NotAllowedError'?'Biometria cancelada.':'Não foi possível confirmar a biometria: '+msgErroFb(e),true);}
+}
+async function sairDoAparelho(){bioSalvar(null);sessao={};salvarSessao();ui={...ui,mod:null,view:null,id:null,minhaSenha:false};try{await nv.F.signOut(nv.F.auth);}catch(e){}toast('Você saiu e desconectou este aparelho.');render();}
+function bioOferta(){
+  if(!NUVEM||!nv.bioOk||!usuarioAtual()||bioDoUsuario())return '';
+  try{if(localStorage.getItem(BIO_NAO))return '';}catch(e){}
+  return `<div class="note" id="bioOferta" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:22px">👆</span><span class="sp">Entrar mais rápido neste ${nomeAparelho()}: use a <b>digital</b> ou o <b>reconhecimento facial</b> em vez da senha.</span><button class="btn sm" data-act="bioAtivar">Ativar biometria</button><button class="btn sm sec" data-act="bioNao">Agora não</button></div>`;
+}
 function modalSenha(){
   return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mSen" style="max-width:420px">
-    <div class="row"><h2 id="mSen" class="sp">Alterar minha senha</h2><button class="btn sm sec" data-act="fecharModal">Fechar</button></div>
-    <p class="small muted">Matrícula <b>${esc(nv.perfil.matricula||'')}</b></p>
+    <div class="row"><h2 id="mSen" class="sp">Minha conta</h2><button class="btn sm sec" data-act="fecharModal">Fechar</button></div>
+    <p class="small muted">${esc(nv.perfil.nome||'')} · Matrícula <b>${esc(nv.perfil.matricula||'')}</b></p>
+    <h3 style="margin:14px 0 6px">👆 Biometria neste aparelho</h3>
+    ${nv.bioOk?(bioDoUsuario()?`<div class="sigbox" style="margin:0">✔ Ativada neste ${esc(bioReg().aparelho||'aparelho')} desde ${new Date(bioReg().em).toLocaleDateString('pt-BR')}.</div><div class="row" style="margin-top:8px"><button class="btn sm sec" data-act="bioDesativar">Desativar biometria</button></div>`
+      :`<p class="small muted" style="margin:0 0 8px">Entre com a digital ou o rosto em vez da senha. A biometria fica só no aparelho e não é enviada ao servidor.</p><button class="btn sm" data-act="bioAtivar">Ativar biometria</button>`)
+      :'<p class="small muted" style="margin:0">Este aparelho ou navegador não tem leitor biométrico disponível (digital, rosto ou Windows Hello).</p>'}
+    <h3 style="margin:18px 0 6px">Alterar senha</h3>
     <form data-form="minhaSenha"><div><label>Senha atual</label><input name="atual" type="password" required autocomplete="current-password"></div>
     <div><label>Nova senha (mínimo 6)</label><input name="nova" type="password" required minlength="6" autocomplete="new-password"></div>
     <div><label>Confirme a nova senha</label><input name="nova2" type="password" required minlength="6" autocomplete="new-password"></div>
-    <div class="err" id="senErr"></div><div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn">Salvar nova senha</button></div></form></div></div>`;
+    <div class="err" id="senErr"></div><div class="row" style="margin-top:10px"><span class="sp"></span><button class="btn">Salvar nova senha</button></div></form>
+    <div class="row" style="margin-top:18px;border-top:1px solid var(--line);padding-top:12px"><span class="small muted sp">Aparelho compartilhado ou que não é seu?</span><button class="btn sm dan" data-act="sairAparelho">Sair e desconectar este aparelho</button></div></div></div>`;
 }
 async function minhaSenhaNuvem(form,fd){
   const err=m=>{const e=document.getElementById('senErr');if(e)e.textContent=m;};
@@ -1341,6 +1401,7 @@ function renderSetup(){
 function renderLogin(mod){
   const nome=mod==='req'?'Requisição de Compras':'Leilão Reverso';
   app.innerHTML=`<div class="auth"><div class="box"><div class="ic">${svg(mod==='req'?'requisicoes':'leiloes')}</div><h1>${nome}</h1>
+    ${bioPronto()?`<button type="button" class="btn" data-act="bioEntrar" data-mod="${mod}" style="width:100%;margin:6px 0 4px;padding:14px;font-size:16px">👆 Entrar com biometria<br><span style="font-weight:400;font-size:12.5px">${esc(bioReg().nome)} · matrícula ${esc(bioReg().matricula)}</span></button><p class="small muted" style="text-align:center;margin:6px 0 10px">ou entre com matrícula e senha</p>`:''}
     <p class="small muted" style="margin:0">Entre com ${NUVEM?'sua <b>matrícula</b>':'seu usuário'} e senha para acessar este módulo.</p>
     <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'inputmode="numeric" placeholder="Sua matrícula (cadastro do SST)"':''}></div>
     <div><label>Senha</label><input name="senha" type="password" required autocomplete="current-password"></div>
@@ -1466,8 +1527,8 @@ function renderAdmin(){
     <div class="topbar"><button class="menuBtn" data-act="menu" aria-label="Abrir menu">☰</button><div><div class="crumb">${crumb}</div><h1>${titulo}</h1></div>${ferramentas()}
       <div class="ubox"><div class="av" title="${esc(me.nome)}">${esc(me.nome.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join(''))}</div>
         <div class="un"><b>${esc(me.nome)}</b><span>${PERFIS[me.perfil][0]}${me.gestor?' · Gestor':''}</span></div>
-        ${NUVEM?'<button class="btn sm sec" data-act="minhaSenha" title="Alterar minha senha" aria-label="Alterar minha senha">🔑</button>':''}<button class="btn sm sec" data-act="sair" title="Sair deste módulo">Sair</button></div></div>
-    <main>${body}</main><div class="copy">${COPY()}</div></div></div>`;
+        ${NUVEM?'<button class="btn sm sec" data-act="minhaSenha" title="Minha conta: biometria e senha" aria-label="Minha conta: biometria e senha">🔑</button>':''}<button class="btn sm sec" data-act="sair" title="Sair deste módulo">Sair</button></div></div>
+    <main>${bioOferta()}${body}</main><div class="copy">${COPY()}</div></div></div>`;
 }
 
 function vPendentes(){
@@ -1993,6 +2054,11 @@ document.addEventListener('click',e=>{
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
     case 'reqAprov':ui={...ui,tab:'requisicoes',view:null,id:null,reqFiltro:'enviada'};window.scrollTo(0,0);break;
     case 'minhaSenha':ui.minhaSenha=true;break;
+    case 'bioAtivar':return bioAtivar();
+    case 'bioDesativar':return bioDesativar();
+    case 'bioEntrar':return bioEntrar(el.dataset.mod);
+    case 'bioNao':try{localStorage.setItem(BIO_NAO,'1');}catch(x){}document.getElementById('bioOferta')?.remove();toast('Você pode ativar depois pelo botão 🔑 (Minha conta).');return;
+    case 'sairAparelho':return sairDoAparelho();
     case 'sair':if(NUVEM){sairNuvem();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;}delete sessao[ui.mod];salvarSessao();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;
     case 'novoUser':ui.editUser='novo';render();document.getElementById('userForm')?.scrollIntoView({behavior:'smooth'});return;
     case 'editUser':ui.editUser=el.dataset.id;render();document.getElementById('userForm')?.scrollIntoView({behavior:'smooth'});return;
@@ -2219,7 +2285,7 @@ document.addEventListener('mousemove',e=>{if(ctip.style.opacity!=='1')return;con
 window.addEventListener('storage',e=>{if(e.key===TKEY&&e.newValue){tema=e.newValue;aplicarTema();render();}});
 setInterval(()=>{processTimers();document.querySelectorAll('[data-fim]').forEach(el=>el.textContent=countdown(+el.dataset.fim));},1000);
 (()=>{const q=new URLSearchParams(location.search).get('modulo');if(q==='req'||q==='leilao'){ui.mod=q;ui.tab=q==='req'?'requisicoes':'leiloes';}})();
-if(NUVEM)iniciarNuvem();else render();
+if(NUVEM){iniciarNuvem();bioChecar();}else render();
 </script>
 </body>
 </html>
