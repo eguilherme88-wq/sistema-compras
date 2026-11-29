@@ -227,14 +227,14 @@ fs.onclick=()=>{if(window.parent!==window&&parent.__fluxoFS)return parent.__flux
 document.addEventListener('fullscreenchange',()=>{fs.textContent=document.fullscreenElement?'✕ Sair da tela cheia':'⛶ Tela cheia';setTimeout(aplicar2,80);});
 // destaque de fluxo
 const FLUXOS={
-  emerg:{c:'#c62828',c2:'rgba(198,40,40,.28)',n:'A B C E S1 G I H J L S2 N O P Q T U R V W X Y Z AA AB END',cards:['req'],
-    info:'🚨 Compra emergencial: categoria fora do calendário (ou urgência) → prioridade Emergencial → e-mail automático ao gestor → gestor aprova no Workflow → Compras pendentes, seguindo por contrato ou leilão.'},
+  emerg:{c:'#c62828',c2:'rgba(198,40,40,.28)',n:'A B C E S1 G I H J L S2 N O P Q T U R V W X Y Z AA AB END',cards:['req','contrato','leilao'],
+    info:'🚨 Compra emergencial: categoria fora do calendário (ou urgência) → prioridade Emergencial → e-mail automático ao gestor → gestor aprova no Workflow → Compras pendentes → pedido por contrato ou leilão reverso → compra concluída.'},
   leilao:{c:'#0f5c8c',c2:'rgba(15,92,140,.28)',n:'A B C D F I J V W X Y Z AA AB END',cards:['req','leilao'],
     info:'🔨 Leilão reverso: requisição aprovada sem fornecedor com contrato → criar e publicar o leilão → convites → lances no portal → encerramento automático → assinaturas e ata → preços no histórico.'},
   contrato:{c:'#1a7f4b',c2:'rgba(26,127,75,.28)',n:'A B C D F I J L S2 N O P Q T U R END',cards:['req','contrato'],
     info:'📄 Contrato: fornecedor com contrato vigente → pedido direto (sem leilão e sem 3 cotações) → e-mail com link do portal → fornecedor confirma ou ajusta valores → comprador aprova → pedido aprovado.'}};
 // na emergencial destaca até Compras pendentes e a decisão de contrato; os ramos seguintes ficam em segundo plano
-FLUXOS.emerg.n='A B C E S1 G I H J';
+
 function destacar(f){
   document.querySelectorAll('.filtros button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
   const F=FLUXOS[f],ids=new Set(F?F.n.split(' '):[]);
