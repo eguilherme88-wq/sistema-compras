@@ -484,6 +484,14 @@ function vCalendario(){
     <div class="card"><h2>${nomeM(hoje)}</h2><div class="tw"><table><tbody>${visao(hoje)}</tbody></table></div></div>
     <div class="card"><h2>${nomeM(mesSeg)}</h2><div class="tw"><table><tbody>${visao(mesSeg)}</tbody></table></div></div></div>`;
 }
+/* Condições comerciais do leilão */
+const FORMAS_PAG=['Boleto bancário','PIX','Transferência bancária (TED)','Depósito em conta','Cartão de crédito','Cartão corporativo','Dinheiro','A combinar'];
+const PRAZOS_PAG=['À vista','7 dias','14 dias','21 dias','28 dias','30 dias','45 dias','60 dias','30/60 dias','30/60/90 dias','28/42/56 dias','A combinar'];
+const FRETES=[['CIF','CIF — frete por conta do fornecedor (entrega no local)','CIF — fornecedor entrega'],['FOB','FOB — frete por conta do comprador','FOB — comprador paga o frete'],['RET','Retirada pelo comprador no fornecedor','Retirada pelo comprador'],['SEM','Sem frete (serviço ou entrega digital)','Sem frete'],['COMB','A combinar','A combinar']];
+const freteNome=k=>(FRETES.find(f=>f[0]===k)||[k,k])[1];
+const condLinhas=l=>[l.formaPag?['Forma de pagamento',l.formaPag]:null,l.prazoPag?['Prazo de pagamento',l.prazoPag]:null,l.frete?['Frete',freteNome(l.frete)]:null,l.condicoes?['Outras condições',l.condicoes]:null].filter(Boolean);
+const condHtml=l=>condLinhas(l).map(([k,v])=>`${k}: <b>${esc(v)}</b>`).join(' · ');
+const condTexto=l=>condLinhas(l).map(([k,v])=>`${k}: ${v}`).join('\n');
 const prazoTxt=it=>it.prazo?it.prazo+(it.prazo>1?' dias':' dia'):'a combinar';
 const itMat=it=>it.snap||{...mat(it.mat),grupoNome:grupo(mat(it.mat).grupo).nome};
 const forn=id=>db.fornecedores.find(f=>f.id===id)||{razao:'(fornecedor removido)',email:''};
@@ -532,7 +540,7 @@ Itens:
 ${itens}
 ${l.localEntrega?'\nLocal de entrega: '+l.localEntrega:''}
 Prazos de entrega contados em dias corridos a partir do pedido de compra.
-${l.condicoes?'\nCondições: '+l.condicoes+'\n':''}
+${condLinhas(l).length?'\nCondições comerciais:\n'+condTexto(l).split('\n').map(x=>'  • '+x).join('\n')+'\n':''}
 Acesse o portal com o seu link exclusivo (não compartilhe):
 ${link}
 
@@ -571,7 +579,7 @@ function assinar(l){
   const r=rodadaVisivel(l),ts=l.encerradoEm||Date.now(),venc={};
   l.itens.forEach((it,i)=>{const b=ranking(l,i,r)[0];if(b)(venc[b.forn]=venc[b.forn]||[]).push({item:i,material:itMat(it).nome,ca:itMat(it).ca||'',qtd:it.qtd,grade:it.grade||null,prazoEntregaDias:it.prazo||null,codigoFornecedor:codF(l,b.forn,i)||null,valorUnit:b.valor,lance:b.id,lanceEm:b.ts});});
   l.assinaturas=Object.entries(venc).map(([fid,itens])=>{const f=forn(fid),total=+itens.reduce((s,x)=>s+x.qtd*x.valorUnit,0).toFixed(2);
-    const conteudo=JSON.stringify({leilao:l.id,titulo:l.titulo,comprador:db.config.empresa,fornecedor:{razao:f.razao,cnpj:f.cnpj||'',email:f.email||''},itens,total,assinadoEm:ts});
+    const conteudo=JSON.stringify({leilao:l.id,titulo:l.titulo,comprador:db.config.empresa,fornecedor:{razao:f.razao,cnpj:f.cnpj||'',email:f.email||''},condicoes:{formaPag:l.formaPag||'',prazoPag:l.prazoPag||'',frete:l.frete?freteNome(l.frete):'',outras:l.condicoes||''},itens,total,assinadoEm:ts});
     return {forn:fid,razao:f.razao,cnpj:f.cnpj||'',email:f.email||'',itens:itens.map(x=>x.item),total,ts,conteudo,hash:sha256(conteudo)};});
   assinarComprador(l);
 }
@@ -1285,7 +1293,7 @@ function vNovo(){
   const pf=ui.prefill;
   if(!db.materiais.length||!db.fornecedores.length)return `<div class="card"><h2>Novo leilão</h2><p>Cadastre ao menos um material e um fornecedor antes de criar um leilão.</p><button class="btn sec" data-act="voltar">Voltar</button></div>`;
   return `<div class="card"><div class="row"><h2 class="sp">Novo leilão reverso</h2><button class="btn sec sm" data-act="voltar">Voltar</button></div>
-  ${pf?`<div class="pfnote">📋 Gerado a partir de ${pf.numeros.length>1?'das requisições':'da requisição'} <b>${esc(pf.numeros.join(', '))}</b>. Itens, quantidades somadas, local e prazos (contados até a data de necessidade) já foram preenchidos — revise antes de publicar.</div>`:''}
+  ${pf?`<div class="pfnote">📋 Gerado a partir ${pf.numeros.length>1?'das requisições':'da requisição'} <b>${esc(pf.numeros.join(', '))}</b>. Itens, quantidades somadas, local e prazos (contados até a data de necessidade) já foram preenchidos — revise antes de publicar.</div>`:''}
   <form data-form="leilao" data-fmt="aberto"><div class="grid">
     <div class="full"><label>Título *</label><input name="titulo" required placeholder="Ex.: Materiais estruturais – Obra Residencial Centro" value="${esc(pf?pf.titulo:'')}"></div>
     <div><label>Formato *</label><select name="formato"><option value="aberto">Inglês aberto (lances visíveis)</option><option value="fechado">Fechado com rodadas (lacrado)</option></select></div>
@@ -1296,7 +1304,10 @@ function vNovo(){
     <div class="only-fechado"><label>Ao fim de cada rodada, revelar ao fornecedor</label><select name="revelar"><option value="preco">Sua posição e o menor preço</option><option value="posicao">Somente sua posição</option></select></div>
     <div><label>Prazo de entrega padrão (dias corridos) *</label><input name="prazoEntrega" type="number" min="1" value="${pf?pf.prazo:10}" required></div>
     <div><label>Local de entrega</label><input name="localEntrega" placeholder="Ex.: Obra Centro – Rua X, 123, Florianópolis/SC" value="${esc(pf?pf.local:'')}"></div>
-    <div class="full"><label>Condições (pagamento, frete, outras)</label><textarea name="condicoes" rows="2" placeholder="Ex.: Entrega CIF na obra em até 10 dias; pagamento 28 dias."></textarea></div>
+    <div><label>Forma de pagamento *</label><select name="formaPag" required>${FORMAS_PAG.map(x=>`<option ${((db.config.ultCond||{}).formaPag||'Boleto bancário')===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div><label>Prazo de pagamento *</label><select name="prazoPag" required>${PRAZOS_PAG.map(x=>`<option ${((db.config.ultCond||{}).prazoPag||'28 dias')===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div><label>Tipo de frete *</label><select name="frete" required>${FRETES.map(([k,t,c])=>`<option value="${k}" title="${t}" ${((db.config.ultCond||{}).frete||'CIF')===k?'selected':''}>${c}</option>`).join('')}</select></div>
+    <div class="full"><label>Outras condições (opcional)</label><textarea name="condicoes" rows="2" placeholder="Ex.: Nota fiscal com o número do pedido; entrega de segunda a sexta, das 7h às 16h."></textarea></div>
   </div>
   <h3>Grupos do leilão *</h3><p class="small muted" style="margin-top:0">Escolha quais grupos de materiais fazem parte deste leilão. Só os materiais dos grupos escolhidos aparecem na lista de itens.</p>
   <div class="gchips">${db.grupos.map(g=>{const n=db.materiais.filter(m=>m.grupo===g.id).length;if(!n)return '';
@@ -1336,7 +1347,7 @@ function vDetalhe(l){
     <div class="small muted" style="margin-bottom:4px">Grupos do leilão: ${gruposTags(l)}</div>
     ${l.requisicoes&&l.requisicoes.length?`<div class="small muted" style="margin-bottom:4px">Requisições de origem: ${l.requisicoes.map(id=>{const r=db.requisicoes.find(x=>x.id===id);return r?`<button class="btn sm sec" style="padding:1px 8px" data-act="abrirReq" data-id="${r.id}">${esc(r.numero)}</button>`:'';}).join(' ')}</div>`:''}
     <div class="small muted">${l.prazoEntrega?`Prazo de entrega padrão: <b>${l.prazoEntrega} dias</b> após o pedido`:''}${l.localEntrega?' · Local: '+esc(l.localEntrega):''}</div>
-    ${l.condicoes?`<div class="small muted">Condições: ${esc(l.condicoes)}</div>`:''}
+    ${condLinhas(l).length?`<div class="small muted">${condHtml(l)}</div>`:''}
     ${lacradas||l.formato==='fechado'&&l.status==='ativo'?`<div class="note warn" style="margin-top:10px">🔒 Rodada ${l.rodada}: <b>${lacradas}</b> fornecedor(es) já enviaram proposta lacrada. Os valores serão revelados ao encerrar a rodada.</div>`:''}
   </div>`;
   if(l.status!=='rascunho')h+=`<div class="card"><h2>Valor total por fornecedor</h2>${graficoFornecedores(l)}</div>`;
@@ -1406,7 +1417,7 @@ function gerarPDF(l,fornId){
     <tr><td>Participação</td><td>${l.convidados.length} convidado(s) · ${new Set(l.lances.map(b=>b.forn)).size} participante(s) · ${l.lances.length} lance(s)</td></tr>
     <tr><td>Prazo de entrega</td><td>${l.prazoEntrega?l.prazoEntrega+' dias corridos após o pedido (padrão); prazo de cada item na tabela abaixo':'conforme cada item'}</td></tr>
     ${l.localEntrega?`<tr><td>Local de entrega</td><td>${esc(l.localEntrega)}</td></tr>`:''}
-    ${l.condicoes?`<tr><td>Condições</td><td>${esc(l.condicoes)}</td></tr>`:''}
+    ${condLinhas(l).map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}
     <tr><td>Comprador</td><td>${esc(db.config.empresa)} · ${esc(db.config.comprador)}</td></tr></tbody></table>
   <div class="box">${resumoBox}</div>
   ${sup&&l.formato==='fechado'&&l.revelar==='posicao'?'':`<h2>Valor total proposto por fornecedor</h2>${graficoFornecedores(l,{nome:fid=>nome(fid)+(sup&&fid===fornId?' (você)':''),print:true})}`}
@@ -1484,7 +1495,7 @@ function renderPortal(token){
     ${l.status==='ativo'?`<div style="text-align:right"><div class="small muted">${aberto?'Encerra em':'Fim da rodada '+l.rodada}</div><div class="cd" style="font-size:24px" data-fim="${l.fim}">${countdown(l.fim)}</div></div>`:''}
     ${l.status==='encerrado'?`<button class="btn okb" data-act="pdfForn" data-t="${esc(token)}">📄 Gerar PDF do resultado</button>`:''}</div>
     <div style="margin-top:12px">${status}</div>
-    ${(()=>{const a=(l.assinaturas||[]).find(x=>x.forn===f.id);return a?`<div class="sigbox">✔ <b>Sua proposta vencedora foi assinada eletronicamente</b> em ${new Date(a.ts).toLocaleString('pt-BR')} · ${a.itens.length} item(ns) · ${fmt(a.total)}<div class="small">Código de verificação: <span class="code">${codigo(a.hash)}</span></div></div>`:'';})()}${l.condicoes?`<p class="small muted">Condições: ${esc(l.condicoes)}</p>`:''}</div>
+    ${(()=>{const a=(l.assinaturas||[]).find(x=>x.forn===f.id);return a?`<div class="sigbox">✔ <b>Sua proposta vencedora foi assinada eletronicamente</b> em ${new Date(a.ts).toLocaleString('pt-BR')} · ${a.itens.length} item(ns) · ${fmt(a.total)}<div class="small">Código de verificação: <span class="code">${codigo(a.hash)}</span></div></div>`:'';})()}${condLinhas(l).length?`<div class="note" style="margin-top:10px"><b>Condições comerciais</b><br>${condLinhas(l).map(([k,v])=>`${k}: <b>${esc(v)}</b>`).join('<br>')}</div>`:''}</div>
   <div class="card"><h2>Itens</h2><div class="small muted" style="margin-bottom:6px">Grupos: ${gruposTags(l)}</div><div class="small muted" style="margin-bottom:8px">${l.localEntrega?'Local de entrega: <b>'+esc(l.localEntrega)+'</b>. ':''}Prazos em dias corridos a partir do pedido de compra. Valores unitários em R$. ${aberto?'Para cobrir, seu lance deve ser menor que o menor lance atual menos o decremento mínimo.':''}</div>
   <div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th>Prazo de entrega</th><th class="num">Preço teto</th><th class="num">${aberto||l.status==='encerrado'?'Menor lance':'Menor preço revelado'}</th><th>Sua posição</th><th class="num">${aberto?'Seu melhor lance':'Sua proposta (rodada '+l.rodada+')'}</th><th>${ativo?'Novo valor':''}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
   <div class="card"><h2>Seus lances</h2>${meus.length?`<div class="tw"><table><thead><tr><th>Data/hora</th><th>Item</th><th class="num">Valor unitário</th>${aberto?'':'<th>Rodada</th>'}</tr></thead><tbody>
@@ -1514,7 +1525,7 @@ function criarDemo(){
   if(db.materiais.length<1||db.fornecedores.length<2)return toast('Cadastre materiais e ao menos 2 fornecedores.',true);
   const tetos=[42,58,140,95];
   const l={id:uid(),titulo:'Demonstração – Materiais Obra Centro',formato:'aberto',duracao:15,totalRodadas:1,decremento:0.5,prorroga:2,revelar:'preco',
-    condicoes:'Frete CIF; pagamento 28 dias.',prazoEntrega:10,localEntrega:'Obra Centro – canteiro principal',
+    formaPag:'Boleto bancário',prazoPag:'28 dias',frete:'CIF',condicoes:'',prazoEntrega:10,localEntrega:'Obra Centro – canteiro principal',
     itens:db.materiais.slice(0,3).map((m,k)=>({mat:m.id,snap:snap(m),qtd:[200,80,30][k]||50,teto:tetos[k]||100,prazo:[7,10,5][k]||10})),
     convidados:db.fornecedores.map(f=>({forn:f.id,token:uid()+uid()})),lances:[],status:'rascunho',rodada:1,criado:Date.now()};
   db.leiloes.unshift(l);publicar(l);
@@ -1747,8 +1758,8 @@ document.addEventListener('submit',e=>{
     const l={id:uid(),titulo:g('titulo'),formato,duracao:Math.max(1,parseInt(g('duracao'))||30),
       totalRodadas:formato==='fechado'?Math.min(10,Math.max(1,parseInt(g('rodadas'))||1)):1,
       decremento:Math.max(0,parseFloat(g('decremento'))||0),prorroga:formato==='aberto'?parseInt(g('prorroga'))||0:0,
-      grupos:gSel.map(x=>x.id),gruposNomes:gSel.map(x=>x.nome),revelar:g('revelar')||'preco',condicoes:g('condicoes'),prazoEntrega:Math.max(1,parseInt(g('prazoEntrega'))||10),localEntrega:g('localEntrega'),itens,convidados,lances:[],status:'rascunho',rodada:1,criado:Date.now()};
-    db.leiloes.unshift(l);
+      grupos:gSel.map(x=>x.id),gruposNomes:gSel.map(x=>x.nome),revelar:g('revelar')||'preco',formaPag:g('formaPag'),prazoPag:g('prazoPag'),frete:g('frete'),condicoes:g('condicoes'),prazoEntrega:Math.max(1,parseInt(g('prazoEntrega'))||10),localEntrega:g('localEntrega'),itens,convidados,lances:[],status:'rascunho',rodada:1,criado:Date.now()};
+    db.leiloes.unshift(l);db.config.ultCond={formaPag:l.formaPag,prazoPag:l.prazoPag,frete:l.frete};
     if(ui.prefill&&ui.prefill.reqIds){l.requisicoes=ui.prefill.reqIds;db.requisicoes.filter(r=>l.requisicoes.includes(r.id)).forEach(r=>{r.status='emLeilao';r.leilaoId=l.id;logReq(r,'Incluída em leilão',l.titulo,usuarioComprador());});}
     if(e.submitter&&e.submitter.value==='publicar'){publicar(l);toast(`Leilão publicado. ${convidados.length} convite(s) gerado(s).`);}else toast('Rascunho salvo.');
     save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:'det',id:l.id};
