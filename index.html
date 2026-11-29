@@ -523,7 +523,8 @@ async function loginNuvem(form,fd){
   if(!mat)return err('Informe sua matrícula.');
   const btn=form.querySelector('button.btn:not(.sec)');if(btn){btn.disabled=true;btn.textContent='Entrando…';}
   try{
-    const lg=await F.getDoc(fD('logins',mat));
+    let lg=await F.getDoc(fD('logins',mat));
+    for(const alt of [mat.toUpperCase(),mat.toLowerCase()])if(!lg.exists()&&alt!==mat)lg=await F.getDoc(fD('logins',alt));
     if(!lg.exists()){if(btn){btn.disabled=false;btn.textContent='Entrar';}return err('Matrícula sem acesso cadastrado. Peça ao administrador para criar seu usuário.');}
     const cred=await F.signInWithEmailAndPassword(F.auth,lg.data().email,senha);
     const p=await F.getDoc(fD('usuarios',cred.user.uid));
@@ -1403,7 +1404,7 @@ function renderLogin(mod){
   app.innerHTML=`<div class="auth"><div class="box"><div class="ic">${svg(mod==='req'?'requisicoes':'leiloes')}</div><h1>${nome}</h1>
     ${bioPronto()?`<button type="button" class="btn" data-act="bioEntrar" data-mod="${mod}" style="width:100%;margin:6px 0 4px;padding:14px;font-size:16px">👆 Entrar com biometria<br><span style="font-weight:400;font-size:12.5px">${esc(bioReg().nome)} · matrícula ${esc(bioReg().matricula)}</span></button><p class="small muted" style="text-align:center;margin:6px 0 10px">ou entre com matrícula e senha</p>`:''}
     <p class="small muted" style="margin:0">Entre com ${NUVEM?'sua <b>matrícula</b>':'seu usuário'} e senha para acessar este módulo.</p>
-    <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'inputmode="numeric" placeholder="Sua matrícula (cadastro do SST)"':''}></div>
+    <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Sua matrícula (letras e números)"':''}></div>
     <div><label>Senha</label><input name="senha" type="password" required autocomplete="current-password"></div>
     <div class="err" id="authErr">${ui.loginErr?esc(ui.loginErr):''}</div>
     <div class="row"><button type="button" class="btn sec" data-act="inicio">← Início</button><span class="sp"></span><button class="btn">Entrar</button></div></form><div class="copy">${COPY()}</div></div></div>`;
