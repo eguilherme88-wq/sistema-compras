@@ -427,7 +427,7 @@ async function iniciarNuvem(){
 function pararStaff(){(nv.unsubs||[]).forEach(f=>{try{f();}catch(e){}});nv.unsubs=[];nv.raw=null;nv.carregado=false;}
 function iniciarStaff(){
   const F=nv.F;pararStaff();
-  nv.raw={estado:undefined,matriz:undefined,pedidos:new Map,requisicoes:new Map,precos:new Map,emails:new Map,leiloes:new Map,usuarios:new Map,lances:new Map,codigos:new Map,prontos:new Set};
+  nv.raw={estado:undefined,matriz:undefined,respPed:new Map,pedidos:new Map,requisicoes:new Map,precos:new Map,emails:new Map,leiloes:new Map,usuarios:new Map,lances:new Map,codigos:new Map,prontos:new Set};
   const R=nv.raw,pronto=k=>{R.prontos.add(k);agendarRebuild();};
   const on=(k,ref,fn)=>nv.unsubs.push(F.onSnapshot(ref,s=>{fn(s);pronto(k);},err=>{console.warn(k,err);nv.erro=msgErroFb(err);pronto(k);}));
   on('estado',fD('sistema','estado'),s=>{R.estado=s.exists()?JSON.parse(s.data().json||'{}'):null;});
@@ -437,12 +437,13 @@ function iniciarStaff(){
   on('usuarios',fC('usuarios'),q=>q.docChanges().forEach(ch=>{if(ch.type==='removed')R.usuarios.delete(ch.doc.id);else R.usuarios.set(ch.doc.id,{...ch.doc.data(),uid:ch.doc.id});}));
   on('lances',F.query(F.collectionGroup(F.fs,'lances')),q=>q.docChanges().forEach(ch=>{const lid=ch.doc.ref.path.split('/')[1];let m=R.lances.get(lid);if(!m)R.lances.set(lid,m=new Map);
     if(ch.type==='removed')m.delete(ch.doc.id);else m.set(ch.doc.id,lanceDe(ch.doc));}));
+  on('respPed',F.query(F.collectionGroup(F.fs,'respostaPedido')),q=>q.docChanges().forEach(ch=>{const t=ch.doc.ref.path.split('/')[1];if(ch.type==='removed')R.respPed.delete(t);else R.respPed.set(t,respDe(ch.doc));}));
   on('codigos',F.query(F.collectionGroup(F.fs,'codigos')),q=>q.docChanges().forEach(ch=>{const lid=ch.doc.ref.path.split('/')[1];const m=R.codigos.get(lid)||{};
     if(ch.type==='removed')delete m[ch.doc.id];else m[ch.doc.id]=ch.doc.data().itens||{};R.codigos.set(lid,m);}));
 }
 function lanceDe(doc){const d=doc.data({serverTimestamps:'estimate'});return {id:doc.id,forn:d.forn,item:d.item,valor:d.valor,rodada:d.rodada||1,ts:d.ts&&d.ts.toMillis?d.ts.toMillis():Date.now(),uid:d.uid,nuvem:true};}
 let _rb=null;function agendarRebuild(){clearTimeout(_rb);_rb=setTimeout(()=>{rebuildStaff();render();},40);}
-const TODAS_FONTES=['estado','matriz','pedidos','requisicoes','precos','emails','leiloes','usuarios','lances','codigos'];
+const TODAS_FONTES=['estado','matriz','respPed','pedidos','requisicoes','precos','emails','leiloes','usuarios','lances','codigos'];
 function rebuildStaff(){
   const R=nv.raw;if(!R)return;
   if(!TODAS_FONTES.every(k=>R.prontos.has(k)))return;
@@ -461,6 +462,7 @@ function rebuildStaff(){
     aplicarTempo(l);return l;});
   db=base;nv.carregado=true;
   nv.ultimo=docsDe(db);
+  if(nv.perfil&&processarRespostasPedido())setTimeout(()=>{save();render();},0);
   if(nv.perfil){const me=db.usuarios.find(u=>u.uid===nv.perfil.uid);if(me)nv.perfil={...nv.perfil,...me};}
   checarFuncionarioAtivo();
 }
@@ -496,7 +498,7 @@ function docsDe(d){
   (d.requisicoes||[]).forEach(r=>put('requisicoes/'+r.id,{json:JSON.stringify(r)}));
   (d.precos||[]).forEach(r=>put('precos/'+r.id,{json:JSON.stringify(r)}));
   (d.emails||[]).forEach(r=>put('emails/'+r.id,{json:JSON.stringify(r)}));
-  (d.pedidos||[]).forEach(r=>put('pedidos/'+r.id,{json:JSON.stringify(r)}));
+  (d.pedidos||[]).forEach(r=>{put('pedidos/'+r.id,{json:JSON.stringify(r)});if(r.token)put('pedidoPub/'+r.token,{status:pst(r),nItens:r.itens.length,json:JSON.stringify(projPedido(r))});});
   (d.leiloes||[]).forEach(l=>{
     const {lances,...resto}=l;const arq=(lances||[]).filter(b=>!b.nuvem);if(arq.length)resto.lancesArquivados=arq;
     put('leiloes/'+l.id,{json:JSON.stringify(resto)});
@@ -1116,7 +1118,7 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
@@ -1327,8 +1329,11 @@ function resumo(l){
 function render(){
   const keep={},act=document.activeElement?.dataset?.k;
   document.querySelectorAll('[data-k]').forEach(el=>keep[el.dataset.k]=el.value);
-  const m=location.hash.match(/^#portal\/(.+)$/);
-  if(NUVEM&&telaNuvem(m)){}
+  const m=location.hash.match(/^#portal\/(.+)$/),mp=location.hash.match(/^#pedido\/(.+)$/);
+  if(mp&&NUVEM&&nv.pronto&&nv.perfil&&!nv.carregado)app.innerHTML=telaEspera('Carregando dados…');
+  else if(mp&&(!NUVEM||nv.pronto))renderPedidoPortal(decodeURIComponent(mp[1]));
+  else if(mp)app.innerHTML=telaEspera('Conectando ao servidor…');
+  else if(NUVEM&&telaNuvem(m)){}
   else if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();
     if(ui.mod&&usuarioAtual()){document.querySelectorAll('main [data-act]').forEach(el=>{const p=PERM_ACT[el.dataset.act];if(p&&!can(p))el.style.display='none';});
       document.querySelectorAll('main form[data-form]').forEach(f=>{const p=FORM_PERM[f.dataset.form];if(p&&!can(p)){f.style.display='none';const c=f.closest('.card');if(c&&!c.querySelector('table'))c.style.display='none';}});}}
@@ -1415,7 +1420,7 @@ function modalInstalar(){
 }
 function ferramentas(){
   const fs=!!document.fullscreenElement,fsOk=document.fullscreenEnabled!==false&&!!document.documentElement.requestFullscreen;
-  const inst=!PWA.instalado&&!location.hash.startsWith('#portal')?`<button class="tb inst" data-act="instalar" title="Instalar o app neste aparelho" aria-label="Instalar app"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Instalar app</span></button>`:'';
+  const inst=!PWA.instalado&&!/^#(portal|pedido)\//.test(location.hash)?`<button class="tb inst" data-act="instalar" title="Instalar o app neste aparelho" aria-label="Instalar app"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Instalar app</span></button>`:'';
   return `<div class="tools">${inst}<button class="tb" data-act="tema" title="${tema==='dark'?'Tema claro':'Tema escuro'}" aria-label="Alternar tema claro/escuro"><svg viewBox="0 0 24 24">${tema==='dark'?IC_SOL:IC_LUA}</svg></button>
   ${fsOk?`<button class="tb" data-act="tela" title="${fs?'Sair da tela cheia':'Tela cheia'}" aria-label="Tela cheia"><svg viewBox="0 0 24 24">${fs?IC_FSX:IC_FS}</svg></button>`:''}</div>`;
 }
@@ -1516,7 +1521,7 @@ function renderAdmin(){
     ${can('leilao.ver')?it('pendentes','Compras pendentes',nAprov||'','tab',ui.tab==='pendentes',nAprov>0):''}
     ${can('leilao.ver')?it('leiloes','Leilões',ativos?ativos+' ativo'+(ativos>1?'s':''):(db.leiloes.length||''),'tab',ui.tab==='leiloes'&&!novoOn,ativos>0):''}
     ${can('leilao.criar')?it('novo','Novo leilão',null,'novoMenu',novoOn):''}
-    ${can('leilao.criar')?it('compraDireta','Compra direta (contrato)',fornVigentes().length?'':null,'tab',ui.tab==='compraDireta'):''}
+    ${can('leilao.criar')?it('compraDireta','Compra direta (contrato)',pedRevisao()?pedRevisao()+' p/ aprovar':'','tab',ui.tab==='compraDireta',pedRevisao()>0):''}
     <div class="sec">Cadastros</div>
     ${it('materiais','Materiais',db.materiais.length,'tab',ui.tab==='materiais')}
     ${it('grupos','Grupos',db.grupos.length,'tab',ui.tab==='grupos')}
@@ -1550,7 +1555,7 @@ function renderAdmin(){
   else if(isReq&&ui.tab==='workflow')body=vWorkflow();
   else if(isReq)body=ui.view==='form'?vReqForm():(ui.view==='det'&&rq)?vReqDet(rq):vReqs();
   else if(ui.tab==='pendentes')body=(ui.view==='pedido'&&rq)?vPedido(rq):(ui.view==='det'&&rq)?vReqDet(rq):vPendentes();
-  else if(ui.tab==='compraDireta')body=vCompraDireta();
+  else if(ui.tab==='compraDireta')body=(ui.view==='ped'&&pedidoPorId(ui.id))?vPedidoDet(pedidoPorId(ui.id)):vCompraDireta();
   else if(ui.tab==='materiais')body=vMateriais();
   else if(ui.tab==='grupos')body=vGrupos();
   else if(ui.tab==='fornecedores')body=vFornecedores();
@@ -1624,14 +1629,16 @@ function caixaPedido(r){const p=pedidoDaReq(r);if(!p)return '';const f=forn(p.fo
   return `<div class="card" style="border-color:var(--ok)"><div class="row"><div class="sp"><h2 style="margin:0">📄 Pedido de compra ${esc(p.numero)} · direto por contrato</h2>
     <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}até ${dataBR(p.contratoVal)} · emitido em ${hora(p.ts)} por ${esc(p.por)}</div></div>
     <b style="font-size:20px">${fmt(p.total)}</b></div>
-    <div class="row" style="margin-top:10px"><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF do pedido</button>${statusPedido(p)}${ui.mod==='leilao'&&!p.legado?`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'} por e-mail</button>`:''}</div></div>`;}
+    <div class="row" style="margin-top:10px">${p.legado?'':tagPed(p)}<button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF do pedido</button>${!p.legado&&ui.mod==='leilao'?`<button class="btn sm sec" data-act="pedAbrir" data-id="${p.id}">${pst(p)==='revisao'?'Analisar resposta do fornecedor':'Abrir pedido'}</button>`:''}${statusPedido(p)}${ui.mod==='leilao'&&!p.legado?`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'} por e-mail</button>`:''}</div></div>`;}
 // envia o pedido direto ao e-mail do fornecedor (cópia para o comprador)
-function enviarPedidoEmail(p){
+function enviarPedidoEmail(p,modo){
   const f=forn(p.forn),c=notifCfg();
   if(!c.url||!c.chave||c.ativo===false){p.envio={ok:false,ts:Date.now(),erro:'envio automático não configurado'};return Promise.resolve(false);}
   if(!f.email){p.envio={ok:false,ts:Date.now(),erro:'fornecedor sem e-mail'};return Promise.resolve(false);}
   const para=[f.email,...(/@/.test(db.config.comprador||'')?[db.config.comprador.trim()]:[])];
-  return enviarEmail(para,`Pedido de compra ${p.numero} — ${db.config.empresa}`,pedidoHtml(p))
+  if(!p.legado)garantirToken(p);
+  const ass={novo:`Pedido de compra ${p.numero} — ${db.config.empresa}`,devolvido:`Pedido ${p.numero} devolvido para ajuste — ${db.config.empresa}`,aprovado:`Pedido ${p.numero} APROVADO — ${db.config.empresa}`,cancelado:`Pedido ${p.numero} CANCELADO — ${db.config.empresa}`}[modo||'novo'];
+  return enviarEmail(para,ass,p.legado?pedidoHtml(p):pedidoHtmlModo(p,modo||'novo'))
     .then(()=>{const x=(db.pedidos||[]).find(y=>y.id===p.id)||p;x.envio={ok:true,ts:Date.now(),para:para.join(', ')};x.enviadoEm=x.envio.ts;x.via='auto';save();render();return true;})
     .catch(()=>{const x=(db.pedidos||[]).find(y=>y.id===p.id)||p;x.envio={ok:false,ts:Date.now(),erro:'falha de conexão no envio'};save();render();return false;});
 }
@@ -1639,14 +1646,15 @@ function criarPedido(f,itens,g,reqIds){
   db.pedidos=db.pedidos||[];db.seqPed=(db.seqPed||0)+1;const ts=Date.now();
   const p={id:uid(),numero:'PC-'+String(db.seqPed).padStart(4,'0'),forn:f.id,razao:f.razao,contratoNum:f.contratoNum||'',contratoVal:f.contratoVal,itens,
     total:+itens.reduce((s,x)=>s+x.qtd*x.valor,0).toFixed(2),prazo:Math.max(1,parseInt(g('prazo'))||10),local:g('local'),formaPag:g('formaPag'),prazoPag:g('prazoPag'),frete:g('frete'),condicoes:g('condicoes'),ts,por:usuarioComprador(),reqIds:reqIds||[]};
+  p.itens.forEach(x=>{const h=historico(x.mat),u=h.filter(e=>e.fornId===f.id).pop()||h[h.length-1];x.ultimo=u?u.valor:null;});
+  p.status='enviado';p.prazoOriginal=p.prazo;garantirToken(p);
   db.pedidos.push(p);db.config.ultCond={formaPag:p.formaPag,prazoPag:p.prazoPag,frete:p.frete};
-  db.precos=db.precos||[];itens.forEach((x,i)=>db.precos.push({id:p.id+'_'+i,mat:x.mat,valor:x.valor,ts,fornId:f.id,forn:f.razao,origem:'Pedido '+p.numero+' (contrato)',qtd:x.qtd,prazo:p.prazo,origemTipo:'contrato'}));
   return p;
 }
 function aposEmitir(p){
   const ok=notifCfg().url&&notifCfg().ativo!==false&&forn(p.forn).email;
   save();
-  if(ok){toast(`Pedido ${p.numero} emitido. Enviando para ${forn(p.forn).email}…`);enviarPedidoEmail(p).then(v=>toast(v?`Pedido ${p.numero} enviado para o e-mail do fornecedor.`:`Pedido ${p.numero} emitido, mas o e-mail não foi enviado.`,!v));}
+  if(ok){toast(`Pedido ${p.numero} emitido. Enviando para ${forn(p.forn).email}…`);enviarPedidoEmail(p,'novo').then(v=>toast(v?`Pedido ${p.numero} enviado ao fornecedor (com o link do portal para confirmar ou ajustar valores).`:`Pedido ${p.numero} emitido, mas o e-mail não foi enviado.`,!v));}
   else{enviarPedidoEmail(p);save();toast(`Pedido ${p.numero} emitido. ${forn(p.forn).email?'Envio automático por e-mail não configurado (Configurações › Notificações por e-mail): use os botões para enviar.':'Fornecedor sem e-mail cadastrado.'}`,true);}
 }
 const campoCond=(lc,f,local)=>`<div><label>Prazo de entrega (dias) *</label><input name="prazo" type="number" min="1" required value="${(f&&f.contratoPrazo)||10}"></div>
@@ -1686,8 +1694,8 @@ function emitirPedido(form,fd){
 function vCompraDireta(){
   const vig=fornVigentes(),d=ui.cd||(ui.cd={forn:'',itens:[]}),f=vig.find(x=>x.id===d.forn)||null,lc=db.config.ultCond||{},P=pedidos();
   const lista=`<div class="card"><div class="row"><h2 class="sp" style="margin:0">Pedidos de compra (${P.length})</h2></div>${P.length?`<div class="tw" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Fornecedor</th><th>Origem</th><th>Emitido</th><th class="num">Itens</th><th class="num">Total</th><th>Envio</th><th></th></tr></thead><tbody>
-    ${P.slice(0,50).map(p=>`<tr><td><b>${esc(p.numero)}</b></td><td>${esc(forn(p.forn).razao||p.razao)}<div class="small muted">contrato ${p.contratoNum?'nº '+esc(p.contratoNum):''} até ${dataBR(p.contratoVal)}</div></td><td class="small">${reqsDoPedido(p).length?reqsDoPedido(p).map(r=>esc(r.numero)).join(', '):'Compra direta'}</td><td class="small">${hora(p.ts)}<div class="muted">${esc(p.por)}</div></td><td class="num">${p.itens.length}</td><td class="num"><b>${fmt(p.total)}</b></td><td>${statusPedido(p)}</td>
-      <td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button>${p.legado?'':`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}" title="Enviar por e-mail ao fornecedor">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'}</button>`}${p.envio&&p.envio.ok?'':botoesPedido(p)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhum pedido emitido ainda.</div>'}</div>`;
+    ${P.slice(0,50).map(p=>`<tr><td><b>${esc(p.numero)}</b></td><td>${esc(forn(p.forn).razao||p.razao)}<div class="small muted">contrato ${p.contratoNum?'nº '+esc(p.contratoNum):''} até ${dataBR(p.contratoVal)}</div></td><td class="small">${reqsDoPedido(p).length?reqsDoPedido(p).map(r=>esc(r.numero)).join(', '):'Compra direta'}</td><td class="small">${hora(p.ts)}<div class="muted">${esc(p.por)}</div></td><td class="num">${p.itens.length}</td><td class="num"><b>${fmt(p.total)}</b></td><td>${p.legado?'':tagPed(p)+'<br>'}${statusPedido(p)}</td>
+      <td class="num"><div class="row" style="justify-content:flex-end">${p.legado?'':`<button class="btn sm ${pst(p)==='revisao'?'':'sec'}" data-act="pedAbrir" data-id="${p.id}">${pst(p)==='revisao'?'Analisar':'Abrir'}</button>`}<button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button>${p.legado?'':`<button class="btn sm sec" data-act="pedReenviar" data-id="${p.id}" title="Enviar por e-mail ao fornecedor">✉️ ${p.envio&&p.envio.ok?'Reenviar':'Enviar'}</button>`}${p.envio&&p.envio.ok?'':botoesPedido(p)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhum pedido emitido ainda.</div>'}</div>`;
   if(!vig.length)return `<div class="card"><h2>Compra direta de fornecedor com contrato</h2><div class="note warn">Nenhum fornecedor com contrato vigente. Cadastre o contrato e a validade em <b>Fornecedores › Editar</b>.</div><div class="row" style="margin-top:10px"><button class="btn sec" data-act="tab" data-v="fornecedores">Ir para Fornecedores</button></div></div>${lista}`;
   const mats=f?db.materiais.filter(m=>gruposContrato(f).some(g=>g.id===m.grupo)).sort((a,b)=>a.nome.localeCompare(b.nome)):[];
   const total=d.itens.reduce((s,x)=>s+x.qtd*(x.valor||0),0);
@@ -1739,6 +1747,137 @@ function imprimirPedido(p){const f=forn(p.forn),c=db.config,rq=reqsDoPedido(p);
   const fim=()=>{document.title=t;window.removeEventListener('afterprint',fim);};window.addEventListener('afterprint',fim);
   toast('Na janela de impressão, escolha “Salvar como PDF”.');setTimeout(()=>window.print(),150);
 }
+/* ===================== Portal do fornecedor para pedidos (confirmar ou ajustar valores) ===================== */
+const PST={enviado:['Aguardando fornecedor','t-fechado'],revisao:['Valores alterados — aguardando sua aprovação','t-gestor'],confirmado:['Confirmado pelo fornecedor','t-ativo'],aprovado:['Aprovado','t-ativo'],cancelado:['Cancelado','t-encerrado']};
+const pst=p=>p.status||'enviado';
+const tagPed=p=>`<span class="tag ${(PST[pst(p)]||PST.enviado)[1]}" style="text-transform:none">${(PST[pst(p)]||PST.enviado)[0]}</span>`;
+const linkPedido=t=>(NUVEM?location.origin+location.pathname:location.href.split('#')[0])+'#pedido/'+t;
+const pedRevisao=()=>(db.pedidos||[]).filter(p=>pst(p)==='revisao').length;
+// dados que o fornecedor vê (sem nada interno da empresa)
+function projPedido(p){const c=db.config;return {numero:p.numero,empresa:c.empresa,cnpj:c.cnpj||'',comprador:c.comprador||'',por:p.por,forn:p.razao||forn(p.forn).razao,contratoNum:p.contratoNum,contratoVal:p.contratoVal,
+  itens:p.itens.map(x=>({nome:x.snap.nome,unidade:x.snap.unidade,grupo:x.snap.grupoNome,ca:x.snap.ca?caTxt(x.snap):'',codigo:x.snap.codigo||'',tam:x.tam||'',qtd:x.qtd,valor:x.valor,ultimo:x.ultimo||null,original:x.valorOriginal||null})),
+  total:p.total,prazo:p.prazo,local:p.local||'',formaPag:p.formaPag||'',prazoPag:p.prazoPag||'',frete:p.frete||'',condicoes:p.condicoes||'',ts:p.ts,status:pst(p),
+  devolucao:p.devolucao||null,resposta:p.resposta||null,decisao:p.decisao||null};}
+function garantirToken(p){if(!p.token)p.token=uid()+uid()+uid();return p.token;}
+// respostas dos fornecedores ainda não processadas
+function respostasPed(){if(NUVEM)return nv.raw&&nv.raw.respPed?Object.fromEntries(nv.raw.respPed):{};return db.respostasPedido||{};}
+function registrarPrecosPedido(p){db.precos=(db.precos||[]).filter(e=>!(e.pedido===p.id||String(e.id).startsWith(p.id+'_')));
+  p.itens.forEach((x,i)=>db.precos.push({id:p.id+'_'+i,pedido:p.id,mat:x.mat,valor:x.valor,ts:p.decisao&&p.decisao.ts||p.ts,fornId:p.forn,forn:p.razao,origem:'Pedido '+p.numero+' (contrato)',qtd:x.qtd,prazo:p.prazo,origemTipo:'contrato'}));}
+function logPedReq(p,acao,obs){reqsDoPedido(p).forEach(r=>logReq(r,acao,obs||'',usuarioComprador()));}
+function processarRespostasPedido(){
+  const R=respostasPed();let mud=false;
+  (db.pedidos||[]).forEach(p=>{const r=p.token&&R[p.token];if(!r||pst(p)!=='enviado'||!(r.ts>((p.resposta&&p.resposta.ts)||0)))return;
+    const itens=p.itens.map((x,i)=>Math.round((+((r.itens||[])[i])||x.valor)*100)/100);
+    const alterou=r.acao==='alterar'&&(itens.some((v,i)=>Math.abs(v-p.itens[i].valor)>0.004)||(+r.prazo||p.prazo)!==p.prazo);
+    p.resposta={acao:alterou?'alterar':'confirmar',itens,prazo:+r.prazo||p.prazo,obs:String(r.obs||'').slice(0,1000),ts:r.ts};p.devolucao=null;
+    if(alterou){p.status='revisao';logPedReq(p,'Fornecedor alterou valores do pedido '+p.numero,'aguardando aprovação do comprador');}
+    else{p.status='confirmado';p.decisao={acao:'confirmado',ts:r.ts,por:p.razao};registrarPrecosPedido(p);logPedReq(p,'Pedido '+p.numero+' confirmado pelo fornecedor');}
+    mud=true;
+    if(!p.avisoComprador||p.avisoComprador<r.ts){p.avisoComprador=r.ts;const cp=(db.config.comprador||'').trim();
+      if(/@/.test(cp)&&notifCfg().url)enviarEmail([cp],alterou?`🔔 ${p.numero}: fornecedor alterou valores — aprovar compra`:`✔ ${p.numero} confirmado pelo fornecedor`,emailCompradorPedido(p)).catch(()=>{});}
+  });
+  return mud;
+}
+function emailCompradorPedido(p){const td='style="padding:6px 8px;border-bottom:1px solid #e5e8ef"';const alt=pst(p)==='revisao';
+  return `<div style="font-family:Arial,sans-serif;max-width:640px;color:#1c2333"><h2 style="margin:0 0 8px">${alt?'Fornecedor alterou os valores':'Pedido confirmado pelo fornecedor'} · ${esc(p.numero)}</h2>
+  <p>${esc(p.razao)} ${alt?'enviou novos valores. Entre no Partner Compras › <b>Compra direta (contrato)</b> para aprovar ou devolver.':'confirmou o pedido com os valores enviados.'}</p>
+  <table style="border-collapse:collapse;width:100%;font-size:14px"><tr><th align="left" ${td}>Material</th><th align="right" ${td}>Pedido</th><th align="right" ${td}>Fornecedor</th></tr>
+  ${p.itens.map((x,i)=>`<tr><td ${td}>${esc(x.snap.nome)}${x.tam?' — tam. '+esc(x.tam):''}</td><td ${td} align="right">${fmt(x.valor)}</td><td ${td} align="right"><b>${fmt(p.resposta.itens[i])}</b></td></tr>`).join('')}</table>
+  ${p.resposta.obs?`<p><b>Observação do fornecedor:</b> ${esc(p.resposta.obs)}</p>`:''}<p><a href="${NUVEM?location.origin+location.pathname:URL_APP}?modulo=leilao" style="background:#0f5c8c;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Abrir o Partner Compras</a></p></div>`;}
+function totalResp(p){return +p.itens.reduce((s,x,i)=>s+x.qtd*p.resposta.itens[i],0).toFixed(2);}
+function aprovarPedido(p){
+  p.itens.forEach((x,i)=>{if(!x.valorOriginal)x.valorOriginal=x.valor;x.valor=p.resposta.itens[i];});
+  p.prazo=p.resposta.prazo;p.total=+p.itens.reduce((s,x)=>s+x.qtd*x.valor,0).toFixed(2);
+  p.status='aprovado';p.decisao={acao:'aprovado',ts:Date.now(),por:usuarioComprador()};registrarPrecosPedido(p);
+  logPedReq(p,'Valores do fornecedor aprovados no pedido '+p.numero,fmt(p.total));save();
+  enviarPedidoEmail(p,'aprovado').then(v=>toast(v?`Compra aprovada. ${p.numero} enviado ao fornecedor como aprovado.`:`Compra aprovada. O e-mail ao fornecedor não foi enviado.`,!v));render();
+}
+// pedido em HTML para e-mail, com o link do portal
+function pedidoHtmlModo(p,modo){
+  const L=p.token?linkPedido(p.token):'',cab={novo:['#0f5c8c','Pedido de compra '+p.numero,'Confirme o pedido ou, se necessário, ajuste os valores no portal.'],devolvido:['#a66300','Pedido '+p.numero+' devolvido para ajuste','O comprador pediu revisão: veja o comentário e envie novamente pelo portal.'],
+    aprovado:['#1a7f4b','Pedido '+p.numero+' APROVADO','Compra aprovada com os valores abaixo. Pode seguir com a entrega.'],cancelado:['#b3261e','Pedido '+p.numero+' CANCELADO','Este pedido foi cancelado pelo comprador. Não faça a entrega.']}[modo||'novo'];
+  let h=pedidoHtml(p).replace('background:#0f5c8c;color:#fff;padding:14px 18px','background:'+cab[0]+';color:#fff;padding:14px 18px').replace('Pedido de compra '+esc(p.numero)+'</b>',esc(cab[1])+'</b>');
+  const extra=`<div style="margin:14px 0;padding:12px 14px;background:#f2f6fb;border-radius:8px;font-size:14px">${cab[2]}${p.devolucao&&modo==='devolvido'?`<br><b>Comentário do comprador:</b> ${esc(p.devolucao.obs)}`:''}
+    ${L&&(modo==='novo'||modo==='devolvido')?`<p style="margin:12px 0 0"><a href="${L}" style="background:#0f5c8c;color:#fff;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:bold;display:inline-block">Abrir meu portal: confirmar ou ajustar valores</a></p><p style="margin:8px 0 0;font-size:12px;color:#666">Link exclusivo deste pedido — não compartilhe.</p>`:''}</div>`;
+  h=h.replace('<p style="margin:16px 0 0"><b>Por favor, confirme o recebimento deste pedido respondendo este e-mail.</b></p>',modo==='novo'||modo==='devolvido'?extra:extra.replace(/<p style="margin:12px[\s\S]*?<\/p><p[\s\S]*?<\/p>/,''));
+  return h;
+}
+function vPedidoDet(p){
+  const f=forn(p.forn),r=p.resposta,rev=pst(p)==='revisao',fin=['aprovado','confirmado','cancelado'].includes(pst(p));
+  const vr=(a,b)=>!a||!b?'—':`<span style="color:${b>a?'var(--bad)':b<a?'var(--ok)':'var(--mut)'}">${b>a?'▲ +':b<a?'▼ ':''}${((b-a)/a*100).toFixed(1)}%</span>`;
+  return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido ${esc(p.numero)} ${tagPed(p)}</h2>
+    <div class="small muted" style="margin-top:4px">${esc(f.razao||p.razao)} · contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}até ${dataBR(p.contratoVal)} · emitido em ${hora(p.ts)} por ${esc(p.por)}${reqsDoPedido(p).length?' · requisição '+reqsDoPedido(p).map(x=>esc(x.numero)).join(', '):''}</div></div>
+    <button class="btn sm sec" data-act="tab" data-v="compraDireta">Voltar</button><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">📄 PDF</button></div>
+    ${rev?`<div class="note warn" style="margin-top:12px">🔔 <b>O fornecedor alterou os valores</b> em ${hora(r.ts)}. Confira e aprove a compra, devolva com um comentário ou cancele.</div>`:''}
+    ${pst(p)==='enviado'?`<div class="note" style="margin-top:12px">Aguardando o fornecedor confirmar ou ajustar os valores no portal.${p.devolucao?' <b>Devolvido</b> em '+hora(p.devolucao.ts)+': '+esc(p.devolucao.obs):''}</div>`:''}
+    ${p.decisao?`<div class="sigbox" style="margin-top:12px">${p.decisao.acao==='aprovado'?'✔ Compra aprovada':p.decisao.acao==='confirmado'?'✔ Confirmado pelo fornecedor':'✖ Cancelado'} em ${hora(p.decisao.ts)} · ${esc(p.decisao.por||'')}</div>`:''}
+    <div class="tw" style="margin-top:12px"><table><thead><tr><th>Material</th><th class="num">Qtd.</th><th class="num">Última compra</th><th class="num">Valor do pedido</th>${r?'<th class="num">Valor do fornecedor</th><th class="num">Variação</th>':''}<th class="num">Total</th></tr></thead><tbody>
+    ${p.itens.map((x,i)=>{const orig=x.valorOriginal||x.valor,nv2=r?r.itens[i]:x.valor;return `<tr><td><b>${esc(x.snap.nome)}</b>${tamTag(x)}<div class="small muted">${esc(x.snap.grupoNome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(x.snap.unidade)}</td>
+      <td class="num">${x.ultimo?fmt(x.ultimo):'—'}</td><td class="num">${fmt(orig)}</td>${r?`<td class="num"><b>${fmt(nv2)}</b></td><td class="num">${vr(orig,nv2)}</td>`:''}<td class="num">${fmt(x.qtd*(fin?x.valor:nv2))}</td></tr>`;}).join('')}
+    <tr><td colspan="${r?6:4}" style="text-align:right"><b>Total</b></td><td class="num"><b>${fmt(r&&!fin?totalResp(p):p.total)}</b></td></tr></tbody></table></div>
+    ${r?`<div class="wfgrid"><div><span>Prazo de entrega</span><b>${r.prazo} dia(s)${r.prazo!==(p.prazoOriginal||p.prazo)&&!fin?' (pedido: '+p.prazo+')':''}</b></div><div><span>Resposta do fornecedor</span><b>${hora(r.ts)}</b></div></div>${r.obs?`<div class="note" style="margin-top:10px"><b>Observação do fornecedor:</b> ${esc(r.obs)}</div>`:''}`:''}
+    <div class="row" style="margin-top:14px">${rev?`<button class="btn okb" data-act="pedAprovar" data-id="${p.id}">✔ Aprovar compra com os novos valores</button><button class="btn sec" data-act="pedDevolver" data-id="${p.id}">↩ Devolver ao fornecedor</button>`:''}
+      ${!fin?`<button class="btn dan" data-act="pedCancelar" data-id="${p.id}">Cancelar pedido</button><button class="btn sec" data-act="pedReenviar" data-id="${p.id}">✉️ Reenviar e-mail</button>`:''}
+      ${p.token?`<button class="btn sm sec" data-act="copiar" data-v="${esc(linkPedido(p.token))}">🔗 Copiar link do portal do fornecedor</button>`:''}</div></div>`;
+}
+/* --- tela do fornecedor --- */
+function renderPedidoPortal(token){
+  let d,preview=false,resp=null;
+  if(NUVEM&&!nv.perfil){const P=nv.pedPortal;
+    if(!P||P.token!==token){iniciarPedidoPortal(token);app.innerHTML=telaEspera('Abrindo o pedido…');return;}
+    if(P.erro){app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">Pedido de compra</div></div>${ferramentas()}</header><main><div class="card"><h2>Não foi possível abrir o pedido</h2><p class="muted">${esc(P.erro)}</p></div></main><footer>${COPY()}</footer>`;return;}
+    if(!P.pub){app.innerHTML=telaEspera('Abrindo o pedido…');return;}
+    d=P.pub;resp=P.resp;
+  }else{const p=(db.pedidos||[]).find(x=>x.token===token);
+    if(!p){app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1></div>${ferramentas()}</header><main><div class="card"><h2>Pedido não encontrado</h2><p class="muted">Verifique o link recebido por e-mail.</p></div></main><footer>${COPY()}</footer>`;return;}
+    d=projPedido(p);preview=NUVEM&&!!nv.perfil;const lr=(db.respostasPedido||{})[token];resp=lr||null;}
+  const aberto=d.status==='enviado',pend=aberto&&resp&&resp.ts>((d.resposta&&d.resposta.ts)||0);
+  const vr=(a,b)=>!a||!b?'':`<span class="small" style="color:${b>a?'var(--bad)':b<a?'var(--ok)':'var(--mut)'}">${b>a?'▲ +':b<a?'▼ ':''}${((b-a)/a*100).toFixed(1)}%</span>`;
+  const st={enviado:pend?['⏳ Resposta enviada em '+hora(resp.ts)+'. Aguardando o comprador analisar. Você ainda pode alterar até a análise.','note']:['Confira o pedido. Se os valores estiverem corretos, clique em <b>Confirmar pedido</b>. Se precisar ajustar algum valor em relação à última compra, altere e envie para o comprador aprovar.','note'],
+    revisao:['⏳ Seus novos valores foram enviados em '+(d.resposta?hora(d.resposta.ts):'')+' e estão aguardando a aprovação do comprador.','note warn'],confirmado:['✔ Pedido confirmado. Pode seguir com a entrega.','sigbox'],aprovado:['✔ Compra aprovada pelo comprador com os valores abaixo. Pode seguir com a entrega.','sigbox'],cancelado:['✖ Este pedido foi cancelado pelo comprador. Não faça a entrega.','note warn']}[d.status]||['','note'];
+  const base=i=>pend?resp.itens[i]:d.resposta&&d.status==='revisao'?d.resposta.itens[i]:d.itens[i].valor;
+  app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">${esc(d.forn)} · pedido de ${esc(d.empresa)}</div></div>${ferramentas()}${preview?'<button class="btn sm sec" style="margin-left:8px;background:transparent;color:#fff;border-color:#8fa0c4" data-act="painel">← Voltar ao painel</button>':''}</header><main>
+  ${preview?'<div class="note warn" style="margin-bottom:14px">👁 Modo visualização (usuário da empresa). A resposta é feita pelo fornecedor, pelo link do e-mail.</div>':''}
+  <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de compra ${esc(d.numero)}</h2><div class="small muted" style="margin-top:4px">${esc(d.empresa)}${d.cnpj?' · CNPJ '+esc(d.cnpj):''} · emitido em ${hora(d.ts)} por ${esc(d.por)} · contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}até ${dataBR(d.contratoVal)}</div></div></div>
+    <div class="${st[1]}" style="margin-top:12px">${st[0]}</div>
+    ${d.devolucao&&aberto?`<div class="note warn" style="margin-top:10px">↩ <b>O comprador devolveu o pedido para ajuste</b> em ${hora(d.devolucao.ts)}: ${esc(d.devolucao.obs)}</div>`:''}
+    <div class="wfgrid">${d.local?`<div><span>Local de entrega</span><b>${esc(d.local)}</b></div>`:''}${condLinhas(d).map(([k,v])=>`<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
+  <form data-form="respPedido" data-t="${esc(token)}"><div class="card"><h2>Itens</h2><div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Última compra</th><th class="num">Valor do pedido</th>${aberto?'<th class="num">Seu valor unitário (R$)</th>':''}<th class="num">Total</th></tr></thead><tbody>
+    ${d.itens.map((x,i)=>`<tr><td><b>${esc(x.nome)}</b>${x.tam?` <span class="tag t-aberto" style="text-transform:none">Tam. ${esc(x.tam)}</span>`:''}<div class="small muted">${esc(x.grupo)}${x.codigo?' · '+esc(x.codigo):''}${x.ca?' · '+esc(x.ca):''}</div></td><td class="num">${fmtN(x.qtd)} ${esc(x.unidade)}</td>
+      <td class="num">${x.ultimo?fmt(x.ultimo):'—'}</td><td class="num">${fmt(x.original||x.valor)}</td>
+      ${aberto?`<td class="num"><input name="pv_${i}" data-k="pv_${token.slice(0,6)}_${i}" type="number" min="0.01" step="0.01" required value="${base(i)}" style="max-width:130px;text-align:right" ${preview?'disabled':''}><div>${vr(x.ultimo||x.valor,base(i))}</div></td>`:''}
+      <td class="num">${fmt(x.qtd*(d.status==='revisao'?d.resposta.itens[i]:x.valor))}</td></tr>`).join('')}
+    <tr><td colspan="${aberto?5:4}" style="text-align:right"><b>Total</b></td><td class="num"><b>${fmt(d.status==='revisao'?d.itens.reduce((s,x,i)=>s+x.qtd*d.resposta.itens[i],0):d.total)}</b></td></tr></tbody></table></div>
+    ${aberto?`<div class="grid" style="margin-top:12px"><div><label>Prazo de entrega (dias)</label><input name="prazo" type="number" min="1" required value="${pend?resp.prazo:d.prazo}" ${preview?'disabled':''}></div>
+      <div style="grid-column:span 2"><label>Observação para o comprador (opcional)</label><input name="obs" maxlength="500" placeholder="Ex.: reajuste do fabricante a partir deste mês" value="${esc(pend?resp.obs||'':'')}" ${preview?'disabled':''}></div></div>
+      <div class="row" style="margin-top:14px"><button class="btn okb" name="acao" value="confirmar" ${preview?'disabled':''}>✔ Confirmar pedido (valores do pedido)</button><button class="btn" name="acao" value="alterar" ${preview?'disabled':''}>Enviar valores alterados para aprovação</button></div>
+      <p class="small muted" style="margin-bottom:0">Ao alterar valores ou prazo, o comprador recebe o pedido de volta para verificar e aprovar a compra.</p>`:''}</div></form>
+  </main><footer>Link exclusivo deste pedido — não compartilhe.<br>${COPY()}</footer>`;
+}
+async function iniciarPedidoPortal(token){
+  if(nv.pedPortal&&nv.pedPortal.token===token)return;
+  const F=nv.F;nv.pedPortal={token,unsubs:[]};const P=nv.pedPortal;
+  try{if(!F.auth.currentUser)await F.signInAnonymously(F.auth);
+    P.unsubs.push(F.onSnapshot(fD('pedidoPub',token),s=>{if(!s.exists()){P.erro='Pedido não encontrado. Verifique o link recebido por e-mail.';render();return;}P.pub={...JSON.parse(s.data().json),status:s.data().status};render();},e=>{P.erro=msgErroFb(e);render();}));
+    P.unsubs.push(F.onSnapshot(fD('pedidoPub',token,'respostaPedido','atual'),s=>{P.resp=s.exists()?respDe(s):null;render();},()=>{}));
+  }catch(e){P.erro=msgErroFb(e);render();}
+}
+function respDe(s){const d=s.data({serverTimestamps:'estimate'});return {...d,ts:d.ts&&d.ts.toMillis?d.ts.toMillis():Date.now()};}
+function responderPedido(form,fd,acao){
+  const token=form.dataset.t,n=form.querySelectorAll('[name^=pv_]').length,itens=[];
+  for(let i=0;i<n;i++){const v=Math.round(parseFloat(fd.get('pv_'+i))*100)/100;if(!(v>0))return toast('Informe o valor unitário de todos os itens.',true);itens.push(v);}
+  const prazo=Math.max(1,parseInt(fd.get('prazo'))||1),obs=(fd.get('obs')||'').toString().trim().slice(0,500);
+  if(acao==='confirmar'&&!confirm('Confirmar o pedido com os valores do pedido?'))return;
+  if(NUVEM&&!nv.perfil){const F=nv.F,P=nv.pedPortal;if(!P||!P.pub)return;
+    const its=acao==='confirmar'?P.pub.itens.map(x=>x.valor):itens;
+    F.setDoc(fD('pedidoPub',token,'respostaPedido','atual'),{acao,itens:its,prazo:acao==='confirmar'?P.pub.prazo:prazo,obs,ts:F.serverTimestamp(),uid:F.auth.currentUser.uid})
+      .then(()=>toast(acao==='confirmar'?'Pedido confirmado. Obrigado!':'Valores enviados para o comprador aprovar.')).catch(e=>toast('Não foi possível enviar: '+(/permission/.test(e.code||'')?'o pedido não está mais aberto para resposta.':msgErroFb(e)),true));return;}
+  if(NUVEM)return toast('Modo visualização: a resposta é feita pelo fornecedor.',true);
+  // modo local (demonstração)
+  const p=(db.pedidos||[]).find(x=>x.token===token);if(!p||pst(p)!=='enviado')return toast('O pedido não está mais aberto para resposta.',true);
+  db.respostasPedido=db.respostasPedido||{};db.respostasPedido[token]={acao,itens:acao==='confirmar'?p.itens.map(x=>x.valor):itens,prazo:acao==='confirmar'?p.prazo:prazo,obs,ts:Date.now()};
+  processarRespostasPedido();save();render();toast(acao==='confirmar'?'Pedido confirmado. Obrigado!':'Valores enviados para o comprador aprovar.');
+}
 function vPendentes(){
   const ap=db.requisicoes.filter(r=>r.status==='aprovada').sort((a,b)=>(PESO[a.prioridade]??3)-(PESO[b.prioridade]??3)||(a.dataNec||'9').localeCompare(b.dataNec||'9'));
   const emL=db.requisicoes.filter(r=>r.status==='emLeilao');
@@ -1753,7 +1892,7 @@ function vPendentes(){
     :'<div class="empty">Nenhuma requisição aprovada aguardando compra.</div>'}
     ${ap.some(r=>fornContrato(r.itens).length)?'<p class="small muted" style="margin-bottom:0">📄 <b>Pedido direto (contrato)</b>: aparece quando há fornecedor com contrato vigente para todas as categorias da requisição — dispensa leilão e as 3 cotações.</p>':''}</div>
   ${pedidos().length?`<div class="card"><div class="row"><h2 class="sp" style="margin:0">Pedidos diretos por contrato</h2><button class="btn sm sec" data-act="tab" data-v="compraDireta">Ver todos os pedidos →</button></div><div class="tw" style="margin-top:10px"><table><thead><tr><th>Pedido</th><th>Fornecedor</th><th>Origem</th><th class="num">Total</th><th>Envio</th><th></th></tr></thead><tbody>
-    ${pedidos().slice(0,8).map(p=>`<tr><td><b>${esc(p.numero)}</b><div class="small muted">${hora(p.ts)}</div></td><td>${esc(forn(p.forn).razao||p.razao)}</td><td class="small">${reqsDoPedido(p).map(r=>esc(r.numero)).join(', ')||'Compra direta'}</td><td class="num">${fmt(p.total)}</td><td>${statusPedido(p)}</td><td class="num"><button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button></td></tr>`).join('')}</tbody></table></div></div>`:''}
+    ${pedidos().slice(0,8).map(p=>`<tr><td><b>${esc(p.numero)}</b><div class="small muted">${hora(p.ts)}</div></td><td>${esc(forn(p.forn).razao||p.razao)}</td><td class="small">${reqsDoPedido(p).map(r=>esc(r.numero)).join(', ')||'Compra direta'}</td><td class="num">${fmt(p.total)}</td><td>${p.legado?'':tagPed(p)+'<br>'}${statusPedido(p)}</td><td class="num"><div class="row" style="justify-content:flex-end">${p.legado?'':`<button class="btn sm sec" data-act="pedAbrir" data-id="${p.id}">Abrir</button>`}<button class="btn sm okb" data-act="pedPDF" data-id="${p.id}">PDF</button></div></td></tr>`).join('')}</tbody></table></div></div>`:''}
   ${emL.length?`<div class="card"><h2>Em leilão</h2><div class="tw"><table><thead><tr><th>Nº</th><th>Solicitante</th><th>Obra / local</th><th>Necessário até</th><th>Prioridade</th><th>Itens</th><th class="num">Estimado</th><th></th></tr></thead><tbody>${emL.map(r=>linha(r,false)).join('')}</tbody></table></div></div>`:''}`;
 }
 
@@ -2388,13 +2527,20 @@ document.addEventListener('click',e=>{
     case 'pedPDF':{const p=pedidoPorId(el.dataset.id);if(p)imprimirPedido(p);return;}
     case 'pedReenviar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p)return;if(!notifCfg().url)return toast('Envio automático não configurado (Configurações › Notificações por e-mail). Use os botões Gmail, Outlook ou WhatsApp.',true);
       if(p.envio&&p.envio.ok&&!confirm('Este pedido já foi enviado. Enviar de novo para '+forn(p.forn).email+'?'))return;
-      toast('Enviando pedido '+p.numero+'…');enviarPedidoEmail(p).then(v=>toast(v?'Pedido '+p.numero+' enviado para '+forn(p.forn).email+'.':'Não foi possível enviar: '+(p.envio&&p.envio.erro||''),!v));return;}
+      toast('Enviando pedido '+p.numero+'…');enviarPedidoEmail(p,pst(p)==='aprovado'?'aprovado':pst(p)==='cancelado'?'cancelado':p.devolucao?'devolvido':'novo').then(v=>toast(v?'Pedido '+p.numero+' enviado para '+forn(p.forn).email+'.':'Não foi possível enviar: '+(p.envio&&p.envio.erro||''),!v));return;}
     case 'cdAdd':{const ms=document.getElementById('cdMat'),q=document.querySelector('[data-k=cd_qtd]'),v=document.getElementById('cdVal'),ts=document.getElementById('cdTam');
       const qtd=parseFloat(q.value),val=Math.round(parseFloat(v.value)*100)/100;if(!ms.value)return toast('Escolha o material.',true);if(!(qtd>0))return toast('Informe a quantidade.',true);if(!(val>0))return toast('Informe o valor unitário do contrato.',true);
       const mm=db.materiais.find(x=>x.id===ms.value),tam=tamanhosDe(mm).length?ts.value:'';if(tamanhosDe(mm).length&&!tam)return toast('Escolha o tamanho.',true);
       const ex=ui.cd.itens.find(x=>x.mat===ms.value&&(x.tam||'')===tam&&x.valor===val);if(ex)ex.qtd+=qtd;else ui.cd.itens.push({mat:ms.value,qtd,valor:val,...(tam?{tam}:{})});
       ms.value='';q.value='';v.value='';ts.value='';const bu=document.getElementById('cdBusca');if(bu)bu.value='';break;}
     case 'cdDel':ui.cd.itens.splice(+el.dataset.i,1);break;
+    case 'pedAbrir':ui={...ui,mod:'leilao',tab:'compraDireta',view:'ped',id:el.dataset.id};window.scrollTo(0,0);break;
+    case 'pedAprovar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;if(!confirm(`Aprovar a compra ${p.numero} com os novos valores (total ${fmt(totalResp(p))})?`))return;return aprovarPedido(p);}
+    case 'pedDevolver':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;const c=prompt('Comentário para o fornecedor (o que precisa ajustar):','');if(c===null)return;if(!c.trim())return toast('Escreva o comentário para o fornecedor.',true);
+      p.status='enviado';p.devolucao={obs:c.trim(),ts:Date.now(),por:usuarioComprador()};logPedReq(p,'Pedido '+p.numero+' devolvido ao fornecedor',c.trim());save();enviarPedidoEmail(p,'devolvido').then(v=>toast(v?'Pedido devolvido ao fornecedor por e-mail.':'Pedido devolvido, mas o e-mail não foi enviado.',!v));break;}
+    case 'pedCancelar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p)return;const c=prompt('Motivo do cancelamento do pedido '+p.numero+':','');if(c===null)return;
+      p.status='cancelado';p.decisao={acao:'cancelado',ts:Date.now(),por:usuarioComprador(),obs:c};reqsDoPedido(p).forEach(r=>{if(r.status==='atendida'){r.status='aprovada';r.pedidoId=null;logReq(r,'Pedido '+p.numero+' cancelado — volta para compras pendentes',c,usuarioComprador());}});
+      save();enviarPedidoEmail(p,'cancelado').then(v=>toast(v?'Pedido cancelado e fornecedor avisado por e-mail.':'Pedido cancelado.',!v));break;}
     case 'pedEnviado':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(p&&!(p.envio&&p.envio.ok)){p.enviadoEm=Date.now();p.via=el.dataset.v;save();setTimeout(render,50);}return;}
     case 'notifTeste':{const para=destinatariosGestor();if(!notifCfg().url)return toast('Salve primeiro a URL do serviço de envio.',true);if(!para.length)return toast('Nenhum gestor com e-mail cadastrado.',true);
       enviarEmail(para,'Partner Compras: teste de notificação',`<p>Teste de envio automático do <b>Partner Compras</b> (${esc(db.config.empresa)}).</p><p>Você receberá um aviso como este sempre que houver uma requisição <b>emergencial</b> aguardando aprovação.</p>`)
@@ -2561,6 +2707,7 @@ document.addEventListener('submit',e=>{
   if(FORM_PERM[t]&&!can(FORM_PERM[t]))return toast('Seu perfil não tem permissão para esta ação.',true);
   const g0=k=>(fd.get(k)||'').toString().trim();
   if(NUVEM){if(t==='setupNuvem')return setupNuvem(form,fd);if(t==='login')return loginNuvem(form,fd);if(t==='usuario')return salvarUsuarioNuvem(form,fd);if(t==='minhaSenha')return minhaSenhaNuvem(form,fd);if(t==='setup')return;}
+  if(t==='respPedido')return responderPedido(form,fd,(e.submitter&&e.submitter.value)||'alterar');
   if(t==='pedido')return emitirPedido(form,fd);
   if(t==='compraDireta')return emitirCompraDireta(form,fd);
   if(t==='notif'){const url=g0('url');if(url&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return toast('Use a URL do app da Web do Google Apps Script (https://script.google.com/…/exec).',true);
