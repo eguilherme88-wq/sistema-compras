@@ -1498,7 +1498,7 @@ function renderAdmin(){
     ${it('requisicoes','Requisições',db.requisicoes.length||'','tab',ui.tab==='requisicoes'&&ui.view!=='form'&&ui.reqFiltro!=='enviada')}
     ${can('req.criar')?it('novo','Nova requisição',null,'novaReq',ui.view==='form'&&!(ui.reqDraft&&ui.reqDraft.id)):''}
     ${aprovaAlgo()?it('workflow','Workflow',nEnv?nEnv+' pendente'+(nEnv>1?'s':''):'','tab',ui.tab==='workflow',nEnv>0):''}
-    ${it('calendario','Calendário de compras',calAtivo()?semanaDoMes()+'ª sem.':'','tab',ui.tab==='calendario',calAtivo()&&(calCfg()[semanaDoMes()]||[]).length>0)}
+    ${podeCalendario()&&it('calendario','Calendário de compras',calAtivo()?semanaDoMes()+'ª sem.':'','tab',ui.tab==='calendario',calAtivo()&&(calCfg()[semanaDoMes()]||[]).length>0)||''}
     ${can('usuarios')||can('funcionarios')?'<div class="sec">Sistema</div>':''}
     ${can('funcionarios')?it('funcionarios','Funcionários',(db.funcionarios||[]).filter(f=>f.ativo&&!f.removidoSst).length||'','tab',ui.tab==='funcionarios'):''}
     ${can('usuarios')?it('usuarios','Usuários e acessos',db.usuarios.length,'tab',ui.tab==='usuarios'):''}`
@@ -1526,7 +1526,7 @@ function renderAdmin(){
   </aside><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
   const titulos={calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
-  let titulo=ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
+  let titulo=ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'&&podeCalendario()?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
   if(isReq&&ui.view==='form'){titulo=ui.reqDraft&&ui.reqDraft.id?'Editar requisição':'Nova requisição';}
@@ -1535,7 +1535,7 @@ function renderAdmin(){
   let body;
   if(ui.tab==='funcionarios'&&can('funcionarios'))body=vFuncionarios();
   else if(ui.tab==='usuarios'&&can('usuarios'))body=vUsuarios();
-  else if(isReq&&ui.tab==='calendario')body=vCalendario();
+  else if(isReq&&ui.tab==='calendario'&&podeCalendario())body=vCalendario();
   else if(isReq&&ui.tab==='workflow')body=vWorkflow();
   else if(isReq)body=ui.view==='form'?vReqForm():(ui.view==='det'&&rq)?vReqDet(rq):vReqs();
   else if(ui.tab==='pendentes')body=(ui.view==='det'&&rq)?vReqDet(rq):vPendentes();
@@ -2166,7 +2166,8 @@ document.addEventListener('click',e=>{
   const a=el.dataset.act;db=load();
   if(!location.hash.startsWith('#portal')&&ui.mod){
     if(PERM_ACT[a]&&!can(PERM_ACT[a]))return toast('Seu perfil não tem permissão para esta ação.',true);
-    if(a==='tab'&&TAB_PERM[el.dataset.v]&&!can(TAB_PERM[el.dataset.v]))return toast('Seu perfil não tem acesso a esta tela.',true);}
+    if(a==='tab'&&TAB_PERM[el.dataset.v]&&!can(TAB_PERM[el.dataset.v]))return toast('Seu perfil não tem acesso a esta tela.',true);
+    if(a==='tab'&&el.dataset.v==='calendario'&&!podeCalendario())return toast('O calendário de compras é visível só para Administrador e Master.',true);}
   const l=db.leiloes.find(x=>x.id===ui.id);
   switch(a){
     case 'tab':window.scrollTo(0,0);ui={mod:ui.mod||'leilao',reqFiltro:el.dataset.v==='requisicoes'?null:ui.reqFiltro,tab:el.dataset.v,view:null,id:null,editForn:null,editMat:null,editGrupo:null,filtroGrupo:''};break;
