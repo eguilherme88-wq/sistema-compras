@@ -30,6 +30,7 @@ service cloud.firestore {
     match /requisicoes/{id} { allow read: if staff(); allow write: if staffW(); }
     match /precos/{id} { allow read: if staff(); allow write: if staffW(); }
     match /emails/{id} { allow read: if staff(); allow write: if staffW(); }
+    match /pedidos/{id} { allow read: if staff(); allow write: if staffW(); }
     match /leiloes/{id} { allow read: if staff(); allow write: if staffW(); }
     match /convites/{token} { allow get: if request.auth != null; allow list: if staff(); allow write: if staffW(); }
 
