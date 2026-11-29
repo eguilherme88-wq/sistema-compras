@@ -1729,24 +1729,31 @@ function emitirCompraDireta(form,fd){
   const g=k=>(fd.get(k)||'').toString().trim(),p=criarPedido(f,itens,g,[]);
   ui.cd={forn:f.id,itens:[]};aposEmitir(p);render();
 }
-function imprimirPedido(p){const f=forn(p.forn),c=db.config,rq=reqsDoPedido(p);
+// PDF do pedido a partir dos dados do pedido (usado pelo comprador e pelo fornecedor no portal)
+function imprimirPedidoDados(d,extra){
+  const STX={enviado:'Aguardando confirmação do fornecedor',revisao:'Valores alterados pelo fornecedor — aguardando aprovação do comprador',confirmado:'Confirmado pelo fornecedor',aprovado:'Aprovado pelo comprador',cancelado:'CANCELADO'};
+  const rev=d.status==='revisao'&&d.resposta,vu=(x,i)=>rev?d.resposta.itens[i]:x.valor,tot=d.itens.reduce((s,x,i)=>s+x.qtd*vu(x,i),0),alt=d.itens.some(x=>x.original&&x.original!==x.valor)||rev;
   document.getElementById('print').innerHTML=`
-  <div class="ph"><div><div class="pt">Pedido de compra</div><div class="pe">${esc(c.empresa)}</div>${c.cnpj?`<div style="font-size:9pt">CNPJ ${esc(c.cnpj)}</div>`:''}</div><div class="pr"><b style="font-size:13pt">${esc(p.numero)}</b><br>Emitido em ${new Date(p.ts).toLocaleString('pt-BR')}</div></div>
+  <div class="ph"><div><div class="pt">Pedido de compra</div><div class="pe">${esc(d.empresa)}</div>${d.cnpj?`<div style="font-size:9pt">CNPJ ${esc(d.cnpj)}</div>`:''}</div><div class="pr"><b style="font-size:13pt">${esc(d.numero)}</b><br>Emitido em ${new Date(d.ts).toLocaleString('pt-BR')}<br>Emissão do PDF: ${new Date().toLocaleString('pt-BR')}</div></div>
   <table class="meta"><tbody>
-    <tr><td>Fornecedor</td><td><b>${esc(f.razao||p.razao)}</b>${f.cnpj?' · CNPJ '+esc(f.cnpj):''}${f.email?' · '+esc(f.email):''}</td></tr>
-    <tr><td>Modalidade</td><td>Compra direta por contrato ${p.contratoNum?'nº '+esc(p.contratoNum)+' ':''}(vigente até ${dataBR(p.contratoVal)}) — dispensa leilão e cotações</td></tr>
-    ${rq.length?`<tr><td>Requisição de origem</td><td>${rq.map(r=>esc(r.numero)+' · '+esc(r.solicitante)+(r.setor?' · '+esc(r.setor):'')).join('<br>')}</td></tr>`:''}
-    <tr><td>Prazo de entrega</td><td>${p.prazo} dia(s) corridos a partir deste pedido</td></tr>
-    ${p.local?`<tr><td>Local de entrega</td><td>${esc(p.local)}</td></tr>`:''}
-    ${condLinhas(p).map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
-  <h2>Itens</h2><table><thead><tr><th>#</th><th>Material</th><th class="num">Quantidade</th><th class="num">Valor unitário</th><th class="num">Total</th></tr></thead><tbody>
-    ${p.itens.map((x,k)=>`<tr><td>${k+1}</td><td><b>${esc(x.snap.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}<br><span style="color:#555">${esc(x.snap.grupoNome)}${x.snap.codigo?' · '+esc(x.snap.codigo):''}${x.snap.ca?' · '+esc(caTxt(x.snap)):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(x.snap.unidade)}</td><td class="num">${fmt(x.valor)}</td><td class="num">${fmt(x.qtd*x.valor)}</td></tr>`).join('')}
-    <tr><td colspan="4" style="text-align:right"><b>Total do pedido</b></td><td class="num"><b>${fmt(p.total)}</b></td></tr></tbody></table>
-  <div class="sign"><div>${esc(p.por)}<br>Compras · ${esc(c.empresa)}</div><div>${esc(f.razao||p.razao)}<br>Aceite do fornecedor</div></div><div class="copyp">${COPY()}</div>`;
-  const t=document.title;document.title=('Pedido '+p.numero+' - '+(f.razao||p.razao)).replace(/[\\/:*?"<>|]/g,'-');
+    <tr><td>Situação</td><td><b>${STX[d.status]||d.status}</b>${d.decisao&&d.decisao.ts?' em '+new Date(d.decisao.ts).toLocaleString('pt-BR'):''}</td></tr>
+    <tr><td>Fornecedor</td><td><b>${esc(d.forn)}</b>${d.fornCnpj?' · CNPJ '+esc(d.fornCnpj):''}${d.fornEmail?' · '+esc(d.fornEmail):''}</td></tr>
+    <tr><td>Modalidade</td><td>Compra direta por contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}(vigente até ${dataBR(d.contratoVal)}) — dispensa leilão e cotações</td></tr>
+    ${extra||''}
+    <tr><td>Prazo de entrega</td><td>${rev?d.resposta.prazo:d.prazo} dia(s) corridos a partir deste pedido</td></tr>
+    ${d.local?`<tr><td>Local de entrega</td><td>${esc(d.local)}</td></tr>`:''}
+    ${condLinhas(d).map(([k,v])=>`<tr><td>${k}</td><td>${esc(v)}</td></tr>`).join('')}
+    ${rev&&d.resposta.obs?`<tr><td>Observação do fornecedor</td><td>${esc(d.resposta.obs)}</td></tr>`:''}</tbody></table>
+  <h2>Itens</h2><table><thead><tr><th>#</th><th>Material</th><th class="num">Quantidade</th>${alt?'<th class="num">Valor original</th>':''}<th class="num">Valor unitário</th><th class="num">Total</th></tr></thead><tbody>
+    ${d.itens.map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc(x.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}<br><span style="color:#555">${esc(x.grupo)}${x.codigo?' · '+esc(x.codigo):''}${x.ca?' · '+esc(x.ca):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(x.unidade)}</td>${alt?`<td class="num">${fmt(x.original||x.valor)}</td>`:''}<td class="num">${fmt(vu(x,i))}</td><td class="num">${fmt(x.qtd*vu(x,i))}</td></tr>`).join('')}
+    <tr><td colspan="${alt?5:4}" style="text-align:right"><b>Total do pedido</b></td><td class="num"><b>${fmt(tot)}</b></td></tr></tbody></table>
+  <div class="sign"><div>${esc(d.por)}<br>Compras · ${esc(d.empresa)}</div><div>${esc(d.forn)}<br>Aceite do fornecedor${['confirmado','aprovado'].includes(d.status)&&d.decisao?'<br><span style="font-size:8pt">registrado eletronicamente em '+new Date(d.decisao.ts).toLocaleString('pt-BR')+'</span>':''}</div></div><div class="copyp">${COPY()}</div>`;
+  const t=document.title;document.title=('Pedido '+d.numero+' - '+d.forn).replace(/[\\/:*?"<>|]/g,'-');
   const fim=()=>{document.title=t;window.removeEventListener('afterprint',fim);};window.addEventListener('afterprint',fim);
   toast('Na janela de impressão, escolha “Salvar como PDF”.');setTimeout(()=>window.print(),150);
 }
+function imprimirPedido(p){const rq=reqsDoPedido(p);
+  imprimirPedidoDados(projPedido(p),rq.length?`<tr><td>Requisição de origem</td><td>${rq.map(r=>esc(r.numero)+' · '+esc(r.solicitante)+(r.setor?' · '+esc(r.setor):'')).join('<br>')}</td></tr>`:'');}
 /* ===================== Portal do fornecedor para pedidos (confirmar ou ajustar valores) ===================== */
 const PST={enviado:['Aguardando fornecedor','t-fechado'],revisao:['Valores alterados — aguardando sua aprovação','t-gestor'],confirmado:['Confirmado pelo fornecedor','t-ativo'],aprovado:['Aprovado','t-ativo'],cancelado:['Cancelado','t-encerrado']};
 const pst=p=>p.status||'enviado';
@@ -1754,7 +1761,7 @@ const tagPed=p=>`<span class="tag ${(PST[pst(p)]||PST.enviado)[1]}" style="text-
 const linkPedido=t=>(NUVEM?location.origin+location.pathname:location.href.split('#')[0])+'#pedido/'+t;
 const pedRevisao=()=>(db.pedidos||[]).filter(p=>pst(p)==='revisao').length;
 // dados que o fornecedor vê (sem nada interno da empresa)
-function projPedido(p){const c=db.config;return {numero:p.numero,empresa:c.empresa,cnpj:c.cnpj||'',comprador:c.comprador||'',por:p.por,forn:p.razao||forn(p.forn).razao,contratoNum:p.contratoNum,contratoVal:p.contratoVal,
+function projPedido(p){const c=db.config;return {numero:p.numero,empresa:c.empresa,cnpj:c.cnpj||'',comprador:c.comprador||'',por:p.por,forn:p.razao||forn(p.forn).razao,fornCnpj:forn(p.forn).cnpj||'',fornEmail:forn(p.forn).email||'',contratoNum:p.contratoNum,contratoVal:p.contratoVal,
   itens:p.itens.map(x=>({nome:x.snap.nome,unidade:x.snap.unidade,grupo:x.snap.grupoNome,ca:x.snap.ca?caTxt(x.snap):'',codigo:x.snap.codigo||'',tam:x.tam||'',qtd:x.qtd,valor:x.valor,ultimo:x.ultimo||null,original:x.valorOriginal||null})),
   total:p.total,prazo:p.prazo,local:p.local||'',formaPag:p.formaPag||'',prazoPag:p.prazoPag||'',frete:p.frete||'',condicoes:p.condicoes||'',ts:p.ts,status:pst(p),
   devolucao:p.devolucao||null,resposta:p.resposta||null,decisao:p.decisao||null};}
@@ -1838,13 +1845,13 @@ function renderPedidoPortal(token){
   const base=i=>pend?resp.itens[i]:d.resposta&&d.status==='revisao'?d.resposta.itens[i]:d.itens[i].valor;
   app.innerHTML=`<header><div><h1>Portal do Fornecedor</h1><div class="sub">${esc(d.forn)} · pedido de ${esc(d.empresa)}</div></div>${ferramentas()}${preview?'<button class="btn sm sec" style="margin-left:8px;background:transparent;color:#fff;border-color:#8fa0c4" data-act="painel">← Voltar ao painel</button>':''}</header><main>
   ${preview?'<div class="note warn" style="margin-bottom:14px">👁 <b>Modo visualização</b>: este aparelho está conectado como usuário da empresa ('+esc((nv.perfil||{}).nome||'')+'), por isso os campos estão bloqueados. O fornecedor, no aparelho dele, consegue alterar os valores normalmente.<br><span class="small">Para testar como fornecedor neste computador, abra o link numa <b>janela anônima</b> (Ctrl+Shift+N no Chrome) ou em outro navegador/celular.</span></div>':''}
-  <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de compra ${esc(d.numero)}</h2><div class="small muted" style="margin-top:4px">${esc(d.empresa)}${d.cnpj?' · CNPJ '+esc(d.cnpj):''} · emitido em ${hora(d.ts)} por ${esc(d.por)} · contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}até ${dataBR(d.contratoVal)}</div></div></div>
+  <div class="card"><div class="row"><div class="sp"><h2 style="margin:0">Pedido de compra ${esc(d.numero)}</h2><div class="small muted" style="margin-top:4px">${esc(d.empresa)}${d.cnpj?' · CNPJ '+esc(d.cnpj):''} · emitido em ${hora(d.ts)} por ${esc(d.por)} · contrato ${d.contratoNum?'nº '+esc(d.contratoNum)+' ':''}até ${dataBR(d.contratoVal)}</div></div><button type="button" class="btn okb" data-act="pedPdfForn" data-t="${esc(token)}">📄 Gerar PDF do pedido</button></div>
     <div class="${st[1]}" style="margin-top:12px">${st[0]}</div>
     ${d.devolucao&&aberto?`<div class="note warn" style="margin-top:10px">↩ <b>O comprador devolveu o pedido para ajuste</b> em ${hora(d.devolucao.ts)}: ${esc(d.devolucao.obs)}</div>`:''}
     <div class="wfgrid">${d.local?`<div><span>Local de entrega</span><b>${esc(d.local)}</b></div>`:''}${condLinhas(d).map(([k,v])=>`<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
   <form data-form="respPedido" data-t="${esc(token)}"><div class="card"><h2>Itens</h2><div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Última compra</th><th class="num">Valor do pedido</th>${aberto?'<th class="num">Seu valor unitário (R$)</th>':''}<th class="num">Total</th></tr></thead><tbody>
     ${d.itens.map((x,i)=>`<tr><td><b>${esc(x.nome)}</b>${x.tam?` <span class="tag t-aberto" style="text-transform:none">Tam. ${esc(x.tam)}</span>`:''}<div class="small muted">${esc(x.grupo)}${x.codigo?' · '+esc(x.codigo):''}${x.ca?' · '+esc(x.ca):''}</div></td><td class="num">${fmtN(x.qtd)} ${esc(x.unidade)}</td>
-      <td class="num">${x.ultimo?fmt(x.ultimo):'—'}</td><td class="num">${fmt(x.original||x.valor)}</td>
+      <td class="num">${x.ultimo?fmt(x.ultimo):'—'}</td><td class="num">${x.original&&x.original!==x.valor&&!aberto?`<b>${fmt(x.valor)}</b><div class="small muted" style="text-decoration:line-through">${fmt(x.original)}</div>`:fmt(x.original||x.valor)}</td>
       ${aberto?`<td class="num"><input name="pv_${i}" data-k="pv_${token.slice(0,6)}_${i}" type="number" min="0.01" step="0.01" required value="${base(i)}" style="max-width:130px;text-align:right" ${preview?'disabled':''}><div>${vr(x.ultimo||x.valor,base(i))}</div></td>`:''}
       <td class="num">${fmt(x.qtd*(d.status==='revisao'?d.resposta.itens[i]:x.valor))}</td></tr>`).join('')}
     <tr><td colspan="${aberto?5:4}" style="text-align:right"><b>Total</b></td><td class="num"><b>${fmt(d.status==='revisao'?d.itens.reduce((s,x,i)=>s+x.qtd*d.resposta.itens[i],0):d.total)}</b></td></tr></tbody></table></div>
@@ -2534,6 +2541,7 @@ document.addEventListener('click',e=>{
       const ex=ui.cd.itens.find(x=>x.mat===ms.value&&(x.tam||'')===tam&&x.valor===val);if(ex)ex.qtd+=qtd;else ui.cd.itens.push({mat:ms.value,qtd,valor:val,...(tam?{tam}:{})});
       ms.value='';q.value='';v.value='';ts.value='';const bu=document.getElementById('cdBusca');if(bu)bu.value='';break;}
     case 'cdDel':ui.cd.itens.splice(+el.dataset.i,1);break;
+    case 'pedPdfForn':{const t=el.dataset.t;let d=null;if(NUVEM&&!nv.perfil){const P=nv.pedPortal;d=P&&P.pub;}else{const p=(db.pedidos||[]).find(x=>x.token===t);d=p&&projPedido(p);}if(d)imprimirPedidoDados(d,'');return;}
     case 'pedAbrir':ui={...ui,mod:'leilao',tab:'compraDireta',view:'ped',id:el.dataset.id};window.scrollTo(0,0);break;
     case 'pedAprovar':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;if(!confirm(`Aprovar a compra ${p.numero} com os novos valores (total ${fmt(totalResp(p))})?`))return;return aprovarPedido(p);}
     case 'pedDevolver':{const p=(db.pedidos||[]).find(x=>x.id===el.dataset.id);if(!p||pst(p)!=='revisao')return;const c=prompt('Comentário para o fornecedor (o que precisa ajustar):','');if(c===null)return;if(!c.trim())return toast('Escreva o comentário para o fornecedor.',true);
