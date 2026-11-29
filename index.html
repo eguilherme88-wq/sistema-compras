@@ -1192,6 +1192,10 @@ function vFuncionarios(){
 }
 const reqsVisiveis=()=>can('req.verTodas')?db.requisicoes:db.requisicoes.filter(r=>r.criadoPor===(usuarioAtual()||{}).id||podeAprovar(r)||(r.prioridade==='emergencial'&&ehGestor(usuarioAtual())));
 const ehDono=r=>r.criadoPor===(usuarioAtual()||{}).id;
+// Excluir: o autor pode excluir enquanto a requisição não estiver aprovada. Aprovada só volta a ser excluível se o gestor desaprovar.
+const podeExcluirReq=r=>(ehDono(r)||can('req.verTodas'))&&['rascunho','enviada','reprovada','cancelada'].includes(r.status);
+const aprovadorDe=r=>{const u=usuarioAtual();return !!u&&(r.prioridade==='emergencial'?ehGestor(u):(can('req.aprovar')||ehGestor(u)));};
+const podeDesaprovar=r=>r.status==='aprovada'&&!r.leilaoId&&aprovadorDe(r);
 function logReq(r,acao,obs,por){(r.log=r.log||[]).push({ts:Date.now(),acao,obs:obs||'',por:por||''});}
 // Quando o leilão termina, as requisições ligadas a ele passam para "Atendida"
 function atualizarReqs(l){
@@ -1673,7 +1677,7 @@ function vWorkflow(){
   const me=usuarioAtual();if(!aprovaAlgo())return '<div class="card"><div class="empty">Seu perfil não aprova requisições.</div></div>';
   const L=wfPendentes(),em=L.filter(r=>r.prioridade==='emergencial'),velha=L.length?Math.min(...L.map(quandoEnviada)):null;
   const nomeMe=me.nome,dec=[];
-  db.requisicoes.forEach(r=>(r.log||[]).forEach(x=>{if(/^(Aprovada|Reprovada)/.test(x.acao)&&x.por===nomeMe)dec.push({r,x});}));
+  db.requisicoes.forEach(r=>(r.log||[]).forEach(x=>{if(/^(Aprovada|Reprovada|Desaprovada)/.test(x.acao)&&x.por===nomeMe)dec.push({r,x});}));
   dec.sort((a,b)=>b.x.ts-a.x.ts);
   const d30=dec.filter(d=>Date.now()-d.x.ts<30*864e5);
   const etapa=(on,txt,cor)=>`<span class="wfst ${on?'on':''}" ${cor?`style="--c:${cor}"`:''}>${txt}</span>`;
@@ -1696,7 +1700,7 @@ function vWorkflow(){
     ${ehGestor(me)&&me.perfil==='admin'&&!notifCfg().url?'<div class="note warn" style="margin-bottom:16px">✉️ O e-mail automático ao gestor ainda não está configurado. Configure em <b>Leilão Reverso › Configurações › Notificações por e-mail</b>.</div>':''}
     ${L.length?L.map(card).join(''):'<div class="card"><div class="empty">✔ Nenhuma requisição aguardando sua aprovação.</div></div>'}
     <div class="card"><h2>Decididas recentemente por você</h2>${dec.length?`<div class="tw"><table><thead><tr><th>Data</th><th>Requisição</th><th>Prioridade</th><th>Solicitante</th><th>Decisão</th><th>Comentário</th><th></th></tr></thead><tbody>
-      ${dec.slice(0,12).map(({r,x})=>`<tr><td class="small">${hora(x.ts)}</td><td><b>${esc(r.numero)}</b></td><td>${tagPrio(r.prioridade)}</td><td>${esc(r.solicitante||'')}</td><td><span class="tag ${/^Aprov/.test(x.acao)?'t-ativo':'t-encerrado'}">${/^Aprov/.test(x.acao)?'Aprovada':'Reprovada'}</span></td><td class="small">${esc(x.obs||'—')}</td><td class="num"><button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhuma decisão registrada ainda.</div>'}</div>`;
+      ${dec.slice(0,12).map(({r,x})=>`<tr><td class="small">${hora(x.ts)}</td><td><b>${esc(r.numero)}</b></td><td>${tagPrio(r.prioridade)}</td><td>${esc(r.solicitante||'')}</td><td><span class="tag ${/^Aprov/.test(x.acao)?'t-ativo':'t-encerrado'}">${/^Aprov/.test(x.acao)?'Aprovada':/^Desap/.test(x.acao)?'Desaprovada':'Reprovada'}</span></td><td class="small">${esc(x.obs||'—')}</td><td class="num"><div class="row" style="justify-content:flex-end">${/^Aprov/.test(x.acao)&&podeDesaprovar(r)&&(r.log||[]).filter(y=>/^(Aprovada|Reprovada|Desaprovada)/.test(y.acao)).pop()===x?`<button class="btn sm dan" data-act="reqDesaprovar" data-id="${r.id}">Desaprovar</button>`:''}<button class="btn sm sec" data-act="abrirReq" data-id="${r.id}">Abrir</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Nenhuma decisão registrada ainda.</div>'}</div>`;
 }
 function vConfig(){
   const c=sstCfg();
@@ -1889,15 +1893,16 @@ function vReqForm(){
 function vReqDet(r){
   const l=r.leilaoId&&db.leiloes.find(x=>x.id===r.leilaoId),r0=l?rodadaVisivel(l):0,enc=l&&l.status==='encerrado';
   const B=(act,txt,cls='sec')=>`<button class="btn sm ${cls}" data-act="${act}" data-id="${r.id}">${txt}</button>`;
-  const acoes={rascunho:ui.mod==='leilao'?'':B('editReq','Editar')+B('reqExcluir','Excluir','dan')+B('reqEnviar','Enviar para aprovação',''),
-    enviada:ui.mod==='leilao'?'':(ehDono(r)||can('req.aprovar')?B('reqCancelar','Cancelar'):'')+(podeAprovar(r)?B('reqReprovar','Reprovar','dan')+B('reqAprovar',r.prioridade==='emergencial'?'Aprovar como gestor':'Aprovar','okb'):'')
+  const X=podeExcluirReq(r)&&ui.mod!=='leilao'?B('reqExcluir','Excluir','dan'):'';
+  const acoes={rascunho:ui.mod==='leilao'?'':B('editReq','Editar')+X+B('reqEnviar','Enviar para aprovação',''),
+    enviada:ui.mod==='leilao'?'':X+(ehDono(r)||can('req.aprovar')?B('reqCancelar','Cancelar'):'')+(podeAprovar(r)?B('reqReprovar','Reprovar','dan')+B('reqAprovar',r.prioridade==='emergencial'?'Aprovar como gestor':'Aprovar','okb'):'')
       +(r.prioridade==='emergencial'&&gestores().length?`<a class="btn sm sec" href="mailto:${encodeURIComponent(gestores().map(g=>g.email).filter(Boolean).join(','))}?subject=${encodeURIComponent('Aprovação emergencial: '+r.numero)}&body=${encodeURIComponent(`Requisição emergencial ${r.numero} aguardando sua aprovação.\nSolicitante: ${r.solicitante}\nObra/local: ${r.obra||'—'}\nNecessário até: ${r.dataNec?dataBR(r.dataNec):'—'}\nItens:\n${r.itens.map(x=>'  • '+mat(x.mat).nome+' — '+fmtN(x.qtd)+' '+mat(x.mat).unidade).join('\n')}\n\nAcesse o módulo Requisição de Compras › Aprovações.`)}">✉ Avisar gestor</a>`:''),
-    aprovada:ui.mod==='leilao'?B('reqLeilao','Gerar leilão',''):B('reqCancelar','Cancelar'),
-    reprovada:ui.mod==='leilao'?'':B('reqReabrir','Reabrir para ajustes',''),emLeilao:'',atendida:'',cancelada:''}[r.status];
+    aprovada:ui.mod==='leilao'?B('reqLeilao','Gerar leilão',''):(podeDesaprovar(r)?B('reqDesaprovar','Desaprovar','dan')+B('reqCancelar','Cancelar'):''),
+    reprovada:ui.mod==='leilao'?'':X+B('reqReabrir','Reabrir para ajustes',''),emLeilao:'',atendida:'',cancelada:X}[r.status];
   return `<div class="card"><div class="row"><div class="sp"><h2 style="margin:0">${esc(r.numero)}</h2><div style="margin-top:6px">${tagReq(r)} ${tagPrio(r.prioridade)} ${atrasada(r)?'<span class="tag t-encerrado">atrasada</span>':''}</div></div>
     <button class="btn sm sec" data-act="voltarReq">Voltar</button><button class="btn sm sec" data-act="reqPrint" data-id="${r.id}">📄 PDF</button>${l&&ui.mod==='leilao'?`<button class="btn sm sec" data-act="abrirLeilao" data-id="${l.id}">Abrir leilão</button>`:''}${acoes}</div>
     ${r.status==='enviada'&&r.prioridade==='emergencial'?`<div class="note warn" style="margin-top:12px;border-color:var(--bad)">🚨 <b>Requisição emergencial</b>: só continua para compra depois da aprovação do <b>gestor</b>${gestores().length?` (${esc(gestores().map(g=>g.nome).join(', '))})`:' — nenhum gestor cadastrado; o Administrador pode aprovar. Cadastre um gestor em Usuários e acessos'}.</div>`:''}
-    ${r.status==='aprovada'&&ui.mod==='req'?'<div class="note" style="margin-top:12px">✔ Aprovada — encaminhada ao setor de compras (módulo Leilão Reverso).</div>':''}
+    ${r.status==='aprovada'&&ui.mod==='req'?`<div class="note" style="margin-top:12px">✔ Aprovada — encaminhada ao setor de compras (módulo Leilão Reverso).${podeDesaprovar(r)?' Se precisar, use <b>Desaprovar</b>: a requisição volta como reprovada e o autor pode excluí-la ou reabri-la.':ehDono(r)?' Requisição aprovada não pode ser excluída. Para excluir, peça ao '+(r.prioridade==='emergencial'?'gestor':'aprovador')+' para <b>desaprovar</b>.':''}</div>`:''}
     <div class="info"><div><span>Solicitante</span>${esc(r.solicitante)}</div><div><span>Setor / centro de custo</span>${esc(r.setor||'—')}</div><div><span>Obra / local</span>${esc(r.obra||'—')}</div>
       <div><span>Necessário até</span>${r.dataNec?dataBR(r.dataNec):'—'}</div><div><span>Criada em</span>${new Date(r.criadoEm).toLocaleString('pt-BR')}</div><div><span>Valor estimado</span><b>${fmt(estimReq(r))}</b></div>
       ${l?`<div><span>Leilão</span>${esc(l.titulo)} <span class="tag t-${l.status}" style="display:inline-block">${l.status}</span></div>`:''}</div>
@@ -2227,9 +2232,14 @@ document.addEventListener('click',e=>{
       ms.value='';q.value='';o.value='';if(tsel)tsel.value='';break;}
     case 'reqDelItem':ui.reqDraft.itens.splice(+el.dataset.i,1);break;
     case 'reqLeilaoSel':return gerarLeilaoDeReqs([...document.querySelectorAll('.reqsel:checked')].map(c=>c.value));
-    case 'editReq':case 'reqEnviar':case 'reqAprovar':case 'reqReprovar':case 'reqCancelar':case 'reqReabrir':case 'reqExcluir':case 'reqLeilao':case 'reqPrint':{
+    case 'editReq':case 'reqDesaprovar':case 'reqEnviar':case 'reqAprovar':case 'reqReprovar':case 'reqCancelar':case 'reqReabrir':case 'reqExcluir':case 'reqLeilao':case 'reqPrint':{
       const r=db.requisicoes.find(x=>x.id===el.dataset.id);if(!r)break;
       if(['editReq','reqEnviar','reqExcluir','reqReabrir'].includes(a)&&!ehDono(r)&&!can('req.verTodas'))return toast('Só o autor da requisição pode alterá-la.',true);
+      if(a==='reqExcluir'&&!podeExcluirReq(r))return toast(r.status==='aprovada'?'Requisição aprovada: só pode ser excluída depois que o gestor desaprovar.':'Esta requisição não pode mais ser excluída.',true);
+      if(a==='reqCancelar'&&r.status==='aprovada'&&!aprovadorDe(r))return toast('Requisição aprovada: só o gestor/aprovador pode cancelar ou desaprovar.',true);
+      if(a==='reqDesaprovar'){if(!podeDesaprovar(r))return toast(r.leilaoId?'A requisição já está em leilão e não pode ser desaprovada.':'Somente o '+(r.prioridade==='emergencial'?'gestor':'aprovador')+' pode desaprovar.',true);
+        const c=prompt('Motivo da desaprovação:','');if(c===null)return;if(!c.trim())return toast('Informe o motivo.',true);
+        r.status='reprovada';logReq(r,r.prioridade==='emergencial'?'Desaprovada pelo gestor':'Desaprovada',c,usuarioComprador());toast('Aprovação desfeita. O autor agora pode excluir ou reabrir a requisição.');save();break;}
       if(a==='editReq'){ui={...ui,tab:'requisicoes',view:'form',reqDraft:{id:r.id,itens:r.itens.map(x=>({...x})),grupos:r.grupos||[...new Set(r.itens.map(x=>mat(x.mat).grupo))]}};break;}
       if(a==='reqPrint')return imprimirReq(r);
       if(a==='reqLeilao')return gerarLeilaoDeReqs([r.id]);
