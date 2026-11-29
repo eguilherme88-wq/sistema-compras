@@ -8,7 +8,7 @@ Sistema web para o setor de compras, com dois módulos:
 ## Funcionalidades
 
 - Requisição por categorias, com busca de material e escolha de tamanho (botinas e materiais com numeração)
-- Calendário de compras: fora das semanas liberadas, só requisições emergenciais podem ser enviadas
+- Calendário mensal de compras (Admin e Master): para cada semana do mês, as categorias liberadas; o modelo vale para todos os meses, e categorias fora da semana só entram como emergenciais
 - Login com senha em cada módulo, com os perfis Administrador, Master e Usuário e uma matriz de acesso editável
 - Cadastro de materiais por grupo, com Certificado de Aprovação (CA) para EPIs
 - Histórico de preços por material; o último preço é sugerido como preço teto
