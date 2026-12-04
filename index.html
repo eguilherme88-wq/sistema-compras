@@ -145,6 +145,24 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .topbar .crumb{font-size:12px;color:var(--mut)}
 .menuBtn{display:none;border:1px solid var(--line);border-radius:7px;width:38px;height:38px;font-size:18px;cursor:pointer;flex:none;background:var(--card);color:var(--ink)}
 .scrim{display:none}
+/* Menu lateral retrátil (computador): botão no meio da borda do menu */
+.layout{--sw:250px}.layout.mini{--sw:68px}
+.side{transition:width .2s ease}
+.layout.mini .side{width:68px;overflow-x:hidden}
+.sideTg{position:fixed;top:50%;left:calc(var(--sw) - 14px);transform:translateY(-50%);z-index:25;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.22);padding:0;transition:left .2s ease,background .15s}
+.sideTg:hover{background:var(--pri,#0f5c8c);color:#fff;border-color:transparent}
+.sideTg svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.layout.mini .sideTg svg{transform:rotate(180deg)}
+.layout.mini .side .brand{padding:16px 0 12px;display:flex;flex-direction:column;align-items:center}
+.layout.mini .side .brand .logo{justify-content:center}
+.layout.mini .side .brand .logo>span,.layout.mini .side .brand small,.layout.mini .side .back span,.layout.mini .side .it>span:not(.badge),.layout.mini .side .wf,.layout.mini .side .user{display:none}
+.layout.mini .side .back{width:40px;height:36px;padding:0;justify-content:center}
+.layout.mini .side .sec{font-size:0;padding:0;margin:10px 14px 6px;border-top:1px solid rgba(255,255,255,.12)}
+.layout.mini .side .it{position:relative;justify-content:center;width:calc(100% - 16px);padding:10px 0}
+.layout.mini .side .it .badge{position:absolute;top:5px;right:9px;font-size:0;padding:0;width:8px;height:8px;background:#f0a500}
+.layout.mini .side .it .badge.live{background:#2bb673}
+.layout.mini .side .sfoot{font-size:0;padding:14px 0;text-align:center}
+.layout.mini .side .sfoot .dot{margin:0;width:9px;height:9px}
 .content main{margin:20px auto}
 .modal{position:fixed;inset:0;z-index:80;background:rgba(10,15,25,.55);display:grid;place-items:center;padding:16px}
 .modal .box{background:var(--card);color:var(--ink);border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:22px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
@@ -162,6 +180,15 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 @media(max-width:860px){
   .side{position:fixed;left:0;top:0;transform:translateX(-100%);transition:transform .2s;box-shadow:4px 0 20px rgba(0,0,0,.25)}
   .layout.open .side{transform:none}
+  .sideTg{display:none}
+  .layout.mini .side{width:250px}
+  .layout.mini .side .brand{display:block;padding:20px 18px 16px}.layout.mini .side .brand .logo{justify-content:flex-start}
+  .layout.mini .side .brand .logo>span,.layout.mini .side .brand small,.layout.mini .side .back span,.layout.mini .side .it>span:not(.badge),.layout.mini .side .wf{display:revert}
+  .layout.mini .side .back{width:100%;height:auto;padding:8px 12px;justify-content:flex-start}
+  .layout.mini .side .sec{font-size:10.5px;padding:18px 20px 6px;margin:0;border:0}
+  .layout.mini .side .it{justify-content:flex-start;padding:9px 12px}
+  .layout.mini .side .it .badge{position:static;font-size:11px;padding:1px 8px;width:auto;height:auto;background:rgba(255,255,255,.12)}
+  .layout.mini .side .sfoot{font-size:11.5px;padding:14px 20px;text-align:left}.layout.mini .side .sfoot .dot{margin-right:6px;width:7px;height:7px}
   .layout.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:15}
   .menuBtn{display:inline-grid;place-items:center}
   .topbar{padding:max(10px,env(safe-area-inset-top)) 12px 10px;gap:8px}
@@ -623,6 +650,7 @@ async function trocarMinhaSenha(atual,nova){
 }
 
 /* ---------- Primeiro acesso (cria o administrador) ---------- */
+const MINI_KEY='partner-compras:menuMini';let menuMini=false;try{menuMini=localStorage.getItem(MINI_KEY)==='1';}catch(e){}
 function localSalvo(){try{const d=JSON.parse(localStorage.getItem(KEY));return d&&d.materiais?migrar(d):null;}catch(e){return null;}}
 function renderSetupNuvem(){
   if(!nv.sstEmps&&!nv.sstCarregando){nv.sstCarregando=true;lerEstadoSST().then(st=>{nv.sstEmps=(st.employees||[]).filter(e=>e&&e.nome).sort((a,b)=>String(a.nome).localeCompare(String(b.nome)));render();}).catch(()=>{nv.sstEmps=[];render();});}
@@ -1515,7 +1543,7 @@ function renderAdmin(){
   if(TAB_PERM[ui.tab]&&!can(TAB_PERM[ui.tab])&&ui.mod==='leilao'){const t=['pendentes','leiloes','materiais'].find(x=>!TAB_PERM[x]||can(TAB_PERM[x]));ui.tab=t;}
   const ativos=db.leiloes.filter(l=>l.status==='ativo').length;
   const nEnv=db.requisicoes.filter(r=>podeAprovar(r)).length,nAprov=db.requisicoes.filter(r=>r.status==='aprovada').length;
-  const it=(k,txt,badge,act,on,live)=>`<button class="it ${on?'on':''}" data-act="${act||'tab'}" data-v="${k}">${svg(k)}<span>${txt}</span>${badge!=null&&badge!==''&&badge!==0?`<span class="badge ${live?'live':''}">${badge}</span>`:''}</button>`;
+  const it=(k,txt,badge,act,on,live)=>`<button class="it ${on?'on':''}" data-act="${act||'tab'}" data-v="${k}" title="${String(txt).replace(/<[^>]*>/g,'').replace(/"/g,'&quot;')}">${svg(k)}<span>${txt}</span>${badge!=null&&badge!==''&&badge!==0?`<span class="badge ${live?'live':''}">${badge}</span>`:''}</button>`;
   const novoOn=ui.tab==='leiloes'&&ui.view==='novo';
   const isReq=ui.mod==='req';
   const marca=isReq?['requisicoes','Requisição de Compras','Solicitação e aprovação']:['leiloes','Leilão Reverso','Compras de Materiais'];
@@ -1556,7 +1584,7 @@ function renderAdmin(){
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
     <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
-  </aside><div class="scrim" data-act="menu"></div>`;
+  </aside><button class="sideTg" data-act="menuMini" title="${menuMini?'Expandir menu':'Recolher menu'}" aria-label="${menuMini?'Expandir menu':'Recolher menu'}" aria-expanded="${!menuMini}"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
   const titulos={cotacao:'Compra com cotação',pequenoValor:'Compra de pequeno valor',compraDireta:'Compra direta (contrato)',calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
   let titulo=ui.tab==='fluxo'?'Fluxograma do processo de compras':ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
@@ -1583,7 +1611,7 @@ function renderAdmin(){
   else if(ui.tab==='emails')body=vEmails();
   else if(ui.tab==='config')body=vConfig();
   else body=ui.view==='novo'?vNovo():(ui.view==='det'&&l)?vDetalhe(l):vLeiloes();
-  app.innerHTML=`<div class="layout">${side}<div class="content">
+  app.innerHTML=`<div class="layout${menuMini?' mini':''}">${side}<div class="content">
     <div class="topbar"><button class="menuBtn" data-act="menu" aria-label="Abrir menu">☰</button><div><div class="crumb">${crumb}</div><h1>${titulo}</h1></div>${ferramentas()}
       <div class="ubox"><div class="av" title="${esc(me.nome)}">${esc(me.nome.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0].toUpperCase()).join(''))}</div>
         <div class="un"><b>${esc(me.nome)}</b><span>${PERFIS[me.perfil][0]}${me.gestor?' · Gestor':''}</span></div>
@@ -2849,6 +2877,7 @@ document.addEventListener('click',e=>{
     case 'tema':tema=tema==='dark'?'light':'dark';try{localStorage.setItem(TKEY,tema);}catch(e){}aplicarTema();render();return;
     case 'tela':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('O navegador não permitiu a tela cheia. Use F11.',true));return;
     case 'menu':document.querySelector('.layout')?.classList.toggle('open');return;
+    case 'menuMini':menuMini=!menuMini;try{localStorage.setItem(MINI_KEY,menuMini?'1':'0');}catch(e){}{const L=document.querySelector('.layout');if(L){L.classList.toggle('mini',menuMini);el.title=el.ariaLabel=menuMini?'Expandir menu':'Recolher menu';el.setAttribute('aria-expanded',String(!menuMini));}}return;
     case 'voltar':ui.view=null;ui.id=null;ui.prefill=null;break;
     case 'novaReq':ui={...ui,mod:'req',reqFiltro:null,tab:'requisicoes',view:'form',id:null,reqDraft:{id:null,itens:[]}};window.scrollTo(0,0);break;
     case 'abrirReq':ui={...ui,tab:ui.mod==='leilao'?'pendentes':'requisicoes',view:'det',id:el.dataset.id};window.scrollTo(0,0);break;
