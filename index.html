@@ -110,6 +110,11 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .brand .logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:15.5px;line-height:1.2}
 .brand .logo i{width:34px;height:34px;border-radius:9px;background:#0f5c8c;display:grid;place-items:center;flex:none}
 .brand .logo svg{width:19px;height:19px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.brand .clogo{background:#fff;border-radius:10px;padding:8px 10px;margin:0 0 14px;display:flex;align-items:center;justify-content:center;min-height:48px}
+.brand .clogo img{display:block;max-width:100%;max-height:60px;object-fit:contain}
+.layout.mini .side .brand .clogo{padding:4px;margin-bottom:10px;min-height:0}.layout.mini .side .brand .clogo img{max-height:30px}
+.home .clogo{background:#fff;border-radius:10px;padding:6px 10px;display:inline-flex;align-items:center;margin-right:12px;vertical-align:middle}.home .clogo img{display:block;max-height:46px;max-width:180px;object-fit:contain}
+.logoPrev{display:flex;align-items:center;justify-content:center;width:240px;height:96px;border:1px dashed var(--line);border-radius:10px;background:#fff}.logoPrev img{max-width:220px;max-height:80px;object-fit:contain}
 .brand small{display:block;color:#8e9ab5;font-size:12px;margin-top:8px;font-weight:400}
 .side .sec{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#7d89a6;padding:18px 20px 6px;font-weight:700}
 .side .it{display:flex;align-items:center;gap:11px;width:calc(100% - 16px);margin:1px 8px;padding:9px 12px;border:0;background:transparent;color:#cfd6e6;font:inherit;font-size:14px;border-radius:7px;cursor:pointer;text-align:left}
@@ -414,6 +419,18 @@ const FB_CFG={apiKey:'AIzaSyDHr9He1ZvUsb707xu_TF8_2pea8baW0PU',authDomain:'partn
 const FBV='10.13.2';
 const EMAIL_DOM='login.partnercompras.app';
 const normMat=m=>String(m||'').replace(/\s+/g,'').trim();
+// a matrícula vale com letras maiúsculas ou minúsculas: grava/consulta também as variantes de caixa
+const matVariantes=m=>{const t=normMat(m);return [...new Set([t,t.toUpperCase(),t.toLowerCase(),t.charAt(0).toUpperCase()+t.slice(1).toLowerCase()])].filter(Boolean);};
+async function gravarLogin(mat,dados){const F=nv.F;for(const k of matVariantes(mat))await F.setDoc(fD('logins',k),dados);}
+async function apagarLogin(mat){const F=nv.F;for(const k of matVariantes(mat))await F.deleteDoc(fD('logins',k)).catch(()=>{});}
+// completa as variantes de caixa dos acessos já existentes (uma vez por aparelho do administrador)
+async function completarAliasesLogin(){
+  try{if(!NUVEM||!can('usuarios')||localStorage.getItem('partnerCompras_aliasV1'))return;}catch(e){return;}
+  try{const F=nv.F;for(const u of db.usuarios){if(u.ativo===false||!u.matricula||!u.uid)continue;
+      const lg=await F.getDoc(fD('logins',u.matricula));if(!lg.exists())continue;const d=lg.data();
+      for(const k of matVariantes(u.matricula))if(k!==u.matricula){const a=await F.getDoc(fD('logins',k));if(!a.exists())await F.setDoc(fD('logins',k),d);}}
+    localStorage.setItem('partnerCompras_aliasV1','1');}catch(e){console.warn('aliases login',e);}
+}
 const emailDe=(mat,n)=>`m${normMat(mat).replace(/[^0-9A-Za-z]/g,'')}${n?'.'+n:''}@${EMAIL_DOM}`;
 const ESTADO_KEYS=['config','grupos','materiais','fornecedores','funcionarios','funcSync','calCat','calPor','calEm','codFornMat','seqReq','seqPed','seqCot'];
 async function fb(){
@@ -494,7 +511,8 @@ function rebuildStaff(){
   nv.ultimo=docsDe(db);
   if(nv.perfil){const a1=processarRespostasPedido(),a2=processarRespostasCot();if(a1||a2)setTimeout(()=>{save();render();},0);}
   if(nv.perfil){const me=db.usuarios.find(u=>u.uid===nv.perfil.uid);if(me)nv.perfil={...nv.perfil,...me};}
-  checarFuncionarioAtivo();
+  checarFuncionarioAtivo();logoCache();
+  if(nv.perfil&&!nv.aliasFeito){nv.aliasFeito=true;setTimeout(completarAliasesLogin,3000);}
 }
 function seedNuvem(){return {config:{empresa:'Minha Empresa',comprador:''},grupos:gruposPadrao(),materiais:[],fornecedores:[],funcionarios:[],calCat:{},codFornMat:{}};}
 // Situação do leilão pelo relógio: rodada atual, fim (com prorrogação) e lances válidos
@@ -579,7 +597,7 @@ async function loginNuvem(form,fd){
   const btn=form.querySelector('button.btn:not(.sec)');if(btn){btn.disabled=true;btn.textContent='Entrando…';}
   try{
     let lg=await F.getDoc(fD('logins',mat));
-    for(const alt of [mat.toUpperCase(),mat.toLowerCase()])if(!lg.exists()&&alt!==mat)lg=await F.getDoc(fD('logins',alt));
+    for(const alt of matVariantes(mat))if(!lg.exists()&&alt!==mat)lg=await F.getDoc(fD('logins',alt));
     if(!lg.exists()){if(btn){btn.disabled=false;btn.textContent='Entrar';}return err('Matrícula sem acesso cadastrado. Peça ao administrador para criar seu usuário.');}
     const cred=await F.signInWithEmailAndPassword(F.auth,lg.data().email,senha);
     const p=await F.getDoc(fD('usuarios',cred.user.uid));
@@ -589,6 +607,7 @@ async function loginNuvem(form,fd){
     nv.perfil={...u};if(!nv.raw)iniciarStaff();
     sessao[mod]=u.id;salvarSessao();
     F.updateDoc(fD('usuarios',cred.user.uid),{ultimoAcesso:Date.now()}).catch(()=>{});
+    if(nv.bioOk&&!bioDoUsuario()){let nao=false;try{nao=!!localStorage.getItem(BIO_NAO);}catch(x){}if(!nao)ui.bioPerg=true;}
     toast('Bem-vindo(a), '+String(u.nome||'').split(' ')[0]+'!');render();
   }catch(e){if(btn){btn.disabled=false;btn.textContent='Entrar';}err(msgErroFb(e));}
 }
@@ -627,14 +646,14 @@ async function salvarUsuarioNuvem(form,fd){
   try{
     if(!ed){const c=await criarConta(mat,sen);
       await F.setDoc(fD('usuarios',c.uid),{...dados,pid:c.uid,ativo:true,criadoEm:Date.now(),criadoPor:usuarioComprador()});
-      await F.setDoc(fD('logins',mat),{email:c.email,uid:c.uid});toast(`Acesso criado: matrícula ${mat}.`);}
+      await gravarLogin(mat,{email:c.email,uid:c.uid});toast(`Acesso criado: matrícula ${mat}.`);}
     else if(sen||ed.matricula!==mat){
       const c=await criarConta(mat,sen||Math.random().toString(36).slice(2,12));
       const {uid:velho,id:pid,...resto}=ed;
       await F.setDoc(fD('usuarios',c.uid),{...resto,...dados,pid,ativo:true,substitui:velho,criadoEm:resto.criadoEm||Date.now()});
       await F.updateDoc(fD('usuarios',velho),{ativo:false,substituidoPor:c.uid});
-      await F.setDoc(fD('logins',mat),{email:c.email,uid:c.uid});
-      if(ed.matricula&&ed.matricula!==mat)await F.deleteDoc(fD('logins',ed.matricula)).catch(()=>{});
+      if(ed.matricula&&ed.matricula!==mat)await apagarLogin(ed.matricula);
+      await gravarLogin(mat,{email:c.email,uid:c.uid});
       toast(sen?'Nova senha definida.':'Usuário atualizado.');}
     else{await F.updateDoc(fD('usuarios',ed.uid),dados);toast('Usuário atualizado.');}
     ui.editUser=null;render();
@@ -685,7 +704,7 @@ async function setupNuvem(form,fd){
     if(!est.config.responsavel)est.config.responsavel=nome;
     const b=F.writeBatch(F.fs);
     b.set(fD('usuarios',uidv),{nome,matricula:mat,perfil:'admin',modulos:{req:true,leilao:true},gestor:true,ativo:true,pid:uidv,funcId:meF?meF.id:null,email:meF?meF.email||'':'',criadoEm:Date.now()});
-    b.set(fD('logins',mat),{email:em,uid:uidv});
+    matVariantes(mat).forEach(k=>b.set(fD('logins',k),{email:em,uid:uidv}));
     b.set(fD('sistema','init'),{em:Date.now(),por:uidv});
     b.set(fD('sistema','matriz'),matrizPadrao());
     b.set(fD('sistema','estado'),{json:JSON.stringify(est)});
@@ -852,6 +871,34 @@ function bioOferta(){
   if(!NUVEM||!nv.bioOk||!usuarioAtual()||bioDoUsuario())return '';
   try{if(localStorage.getItem(BIO_NAO))return '';}catch(e){}
   return `<div class="note" id="bioOferta" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="font-size:22px">👆</span><span class="sp">Entrar mais rápido neste ${nomeAparelho()}: use a <b>digital</b> ou o <b>reconhecimento facial</b> em vez da senha.</span><button class="btn sm" data-act="bioAtivar">Ativar biometria</button><button class="btn sm sec" data-act="bioNao">Agora não</button></div>`;
+}
+/* ---------- Logomarca da empresa (definida pelo administrador em Configurações) ---------- */
+const LOGO_KEY='partnerCompras_logo';
+function logoEmp(){const l=db&&db.config&&db.config.logo;if(l)return l;if(NUVEM&&nv.carregado)return '';try{return localStorage.getItem(LOGO_KEY)||'';}catch(e){return '';}}
+// guarda cópia no aparelho para a logo aparecer já na tela inicial, antes do login
+function logoCache(){try{const l=db&&db.config&&db.config.logo;if(l)localStorage.setItem(LOGO_KEY,l);else localStorage.removeItem(LOGO_KEY);}catch(e){}}
+const logoHtml=()=>{const l=logoEmp();return l?`<div class="clogo"><img src="${esc(l)}" alt="${esc((db.config&&db.config.empresa)||'Logomarca')}"></div>`:'';};
+async function logoEnviar(file){
+  if(!can('config'))return toast('Só o administrador pode alterar a logomarca.',true);
+  if(!file||!/^image\//.test(file.type))return toast('Escolha um arquivo de imagem.',true);
+  try{
+    const url=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=ko;r.readAsDataURL(file);});
+    const img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url;});
+    const W=img.naturalWidth||img.width||400,H=img.naturalHeight||img.height||160,k=Math.min(1,480/W,200/H);
+    const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(W*k));cv.height=Math.max(1,Math.round(H*k));
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+    let out=cv.toDataURL('image/png');const w=cv.toDataURL('image/webp',0.9);if(w.startsWith('data:image/webp')&&w.length<out.length)out=w;
+    if(out.length>200000)return toast('A imagem ficou grande demais. Use um arquivo mais simples ou menor.',true);
+    db.config.logo=out;save();logoCache();toast('Logomarca salva.');render();
+  }catch(e){toast('Não foi possível ler a imagem.',true);}
+}
+function modalBio(){
+  return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mBio" style="max-width:400px;text-align:center">
+    <div style="font-size:46px;line-height:1">👆</div><h2 id="mBio" style="margin:10px 0 6px">Entrar com biometria?</h2>
+    <p class="small muted" style="margin:0 0 14px">Nas próximas vezes, entre neste ${nomeAparelho()} com a <b>digital</b> ou o <b>reconhecimento facial</b>, sem digitar a senha. A biometria fica só no aparelho e não é enviada ao servidor.</p>
+    <button class="btn" data-act="bioAtivar" style="width:100%;padding:12px;font-size:15px">Ativar biometria</button>
+    <button class="btn sec" data-act="bioNao" style="width:100%;margin-top:8px">Agora não</button>
+    <p class="small muted" style="margin:10px 0 0">Você pode ativar ou desativar depois pelo botão 🔑 (Minha conta).</p></div></div>`;
 }
 function modalSenha(){
   return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mSen" style="max-width:420px">
@@ -1375,6 +1422,7 @@ function render(){
       document.querySelectorAll('main form[data-form]').forEach(f=>{const p=FORM_PERM[f.dataset.form];if(p&&!can(p)){f.style.display='none';const c=f.closest('.card');if(c&&!c.querySelector('table'))c.style.display='none';}});}}
   if(NUVEM)document.querySelectorAll('[data-act="demo"],[data-act="reset"]').forEach(el=>el.remove());
   if(ui.minhaSenha&&NUVEM&&nv.perfil)app.insertAdjacentHTML('beforeend',modalSenha());
+  else if(ui.bioPerg&&NUVEM&&nv.perfil&&nv.bioOk&&!bioDoUsuario()&&ui.mod)app.insertAdjacentHTML('beforeend',modalBio());
   if(ui.instalar)app.insertAdjacentHTML('beforeend',modalInstalar());
   if(PWA.novaVersao)app.insertAdjacentHTML('beforeend','<div class="upd" role="status">Nova versão do app disponível. <button class="btn sm okb" data-act="atualizarApp">Atualizar</button></div>');
   document.querySelectorAll('[data-k]').forEach(el=>{if(keep[el.dataset.k]!=null)el.value=keep[el.dataset.k];if(el.dataset.k===act)el.focus();});
@@ -1476,9 +1524,11 @@ function renderSetup(){
 function renderLogin(mod){
   const nome=mod==='req'?'Requisição de Compras':'Leilão Reverso';
   app.innerHTML=`<div class="auth"><div class="box"><div class="ic">${svg(mod==='req'?'requisicoes':'leiloes')}</div><h1>${nome}</h1>
-    ${bioPronto()?`<button type="button" class="btn" data-act="bioEntrar" data-mod="${mod}" style="width:100%;margin:6px 0 4px;padding:14px;font-size:16px">👆 Entrar com biometria<br><span style="font-weight:400;font-size:12.5px">${esc(bioReg().nome)} · matrícula ${esc(bioReg().matricula)}</span></button><p class="small muted" style="text-align:center;margin:6px 0 10px">ou entre com matrícula e senha</p>`:''}
+    ${bioPronto()?`<button type="button" class="btn" data-act="bioEntrar" data-mod="${mod}" style="width:100%;margin:6px 0 4px;padding:14px;font-size:16px">👆 Entrar com biometria<br><span style="font-weight:400;font-size:12.5px">${esc(bioReg().nome)} · matrícula ${esc(bioReg().matricula)}</span></button><p class="small muted" style="text-align:center;margin:6px 0 10px">ou entre com matrícula e senha</p>`
+      :NUVEM&&nv.bioOk&&bioReg()?`<div class="note" style="margin:6px 0 10px">👆 A biometria está ativada neste aparelho para <b>${esc(bioReg().nome)}</b>, mas a sessão expirou. Entre uma vez com matrícula e senha; nas próximas vezes o botão <b>Entrar com biometria</b> volta a aparecer.</div>`
+      :NUVEM&&nv.bioOk?`<div class="note" style="margin:6px 0 10px">👆 Este ${nomeAparelho()} aceita <b>digital ou reconhecimento facial</b>. Entre com matrícula e senha uma vez e ative a biometria para os próximos acessos.</div>`:''}
     <p class="small muted" style="margin:0">Entre com ${NUVEM?'sua <b>matrícula</b>':'seu usuário'} e senha para acessar este módulo.</p>
-    <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Sua matrícula (letras e números)"':''}></div>
+    <form data-form="login" data-mod="${mod}"><div><label>${NUVEM?'Matrícula':'Usuário'}</label><input name="login" required autocomplete="username" data-k="lg_user" ${NUVEM?'autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="text" placeholder="Sua matrícula (maiúsculas ou minúsculas)"':''}></div>
     <div><label>Senha</label><input name="senha" type="password" required autocomplete="current-password"></div>
     <div class="err" id="authErr">${ui.loginErr?esc(ui.loginErr):''}</div>
     <div class="row"><button type="button" class="btn sec" data-act="inicio">← Início</button><span class="sp"></span><button class="btn">Entrar</button></div></form><div class="copy">${COPY()}</div></div></div>`;
@@ -1522,7 +1572,7 @@ function renderHome(){
   if(!NUVEM&&!db.usuarios.length)return renderSetup();
   const ativos=db.leiloes.filter(l=>l.status==='ativo').length,pend=db.requisicoes.filter(r=>r.status==='enviada').length,aprov=db.requisicoes.filter(r=>r.status==='aprovada').length;
   const abertas=db.requisicoes.filter(r=>['rascunho','enviada','aprovada','emLeilao'].includes(r.status)).length;
-  app.innerHTML=`<div class="home"><div class="home-top"><div class="row"><div class="sp"><div class="brand" style="padding:0;border:0"><div class="logo"><i>${svg('leiloes')}</i><span>Partner Compras<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${esc(db.config.empresa)}</span></span></div></div></div>${ferramentas()}</div>
+  app.innerHTML=`<div class="home"><div class="home-top"><div class="row"><div class="sp"><div class="brand" style="padding:0;border:0;display:flex;align-items:center">${logoHtml()}<div class="logo"><i>${svg('leiloes')}</i><span>Partner Compras<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${esc(db.config.empresa)}</span></span></div></div></div>${ferramentas()}</div>
     <h1>Qual módulo você quer acessar?</h1><p>Cada módulo pede usuário e senha. Você pode trocar de módulo pelo botão “Início” no menu.</p></div>
     <div class="mods">
       <button class="mod" data-act="modulo" data-v="req"><div class="ic">${svg('requisicoes')}</div>
@@ -1579,7 +1629,7 @@ function renderAdmin(){
     <div class="sec">Ajuda</div>
     ${it('fluxo','Fluxograma do processo',null,'tab',ui.tab==='fluxo')}`;
   const side=`<aside class="side">
-    <div class="brand"><div class="logo"><i>${svg(marca[0])}</i><span>${marca[1]}<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${marca[2]}</span></span></div>
+    <div class="brand">${logoHtml()}<div class="logo"><i>${svg(marca[0])}</i><span>${marca[1]}<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${marca[2]}</span></span></div>
       <small>${esc(db.config.empresa)}</small>
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
@@ -2385,8 +2435,11 @@ window.__fluxoFS=()=>{const fr=document.getElementById('fluxoFrame');if(!fr)retu
 document.addEventListener('fullscreenchange',()=>{const fr=document.getElementById('fluxoFrame');if(!fr||!fr.contentDocument)return;const on=document.fullscreenElement===fr;
   fr.style.height=on?'100%':'';try{fr.contentWindow.__setFS(on);}catch(e){}});
 function vConfig(){
-  const c=sstCfg();
-  return `${vNotif()}<div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
+  const c=sstCfg(),lg=logoEmp();
+  return `${vNotif()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
+    <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap"><div class="logoPrev">${lg?`<img src="${esc(lg)}" alt="Logomarca">`:'<span class="small muted">sem logomarca</span>'}</div>
+    <div><label class="btn" style="display:inline-block;cursor:pointer">${lg?'Trocar logomarca':'Enviar logomarca'}<input type="file" accept="image/*" data-logo hidden></label>
+    ${lg?'<button type="button" class="btn sec" data-act="logoRemover" style="margin-left:6px">Remover</button>':''}</div></div></div><div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
     <form data-form="sstcfg"><div class="grid"><div><label>ID do projeto Firebase</label><input name="projectId" value="${esc(c.projectId)}"></div>
     <div><label>Chave da API web (apiKey)</label><input name="apiKey" value="${esc(c.apiKey)}"></div><div><label>Documento</label><input name="doc" value="${esc(c.doc)}"></div></div>
     <div class="row" style="margin-top:12px"><button class="btn">Salvar</button><button type="button" class="btn sec" data-act="sstPadrao">Restaurar padrão</button></div></form></div>
@@ -2872,7 +2925,7 @@ document.addEventListener('click',e=>{
     case 'novo':ui.view='novo';break;
     case 'novoMenu':ui={...ui,tab:'leiloes',view:'novo',id:null,prefill:null};break;
     case 'instalar':return instalarApp();
-    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;ui.minhaSenha=false;break;
+    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;break;
     case 'atualizarApp':if(PWA.novaVersao)PWA.novaVersao.postMessage('partner-compras:atualizar');return;
     case 'tema':tema=tema==='dark'?'light':'dark';try{localStorage.setItem(TKEY,tema);}catch(e){}aplicarTema();render();return;
     case 'tela':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('O navegador não permitiu a tela cheia. Use F11.',true));return;
@@ -2885,6 +2938,7 @@ document.addEventListener('click',e=>{
     case 'reqFiltro':ui.reqFiltro=el.dataset.v;break;
     case 'reqAprov':ui={...ui,tab:'workflow',view:null,id:null,reqFiltro:null};window.scrollTo(0,0);break;
     case 'minhaSenha':ui.minhaSenha=true;break;
+    case 'logoRemover':if(!can('config'))return toast('Só o administrador pode alterar a logomarca.',true);delete db.config.logo;save();logoCache();toast('Logomarca removida.');break;
     case 'pedidoDireto':ui={...ui,tab:'pendentes',view:'pedido',id:el.dataset.id,pedForn:null,pedModo:null};
     window.scrollTo(0,0);break;
     case 'pedidoPV':ui={...ui,tab:'pendentes',view:'pedido',id:el.dataset.id,pedForn:null,pedModo:'pv'};window.scrollTo(0,0);break;
@@ -2949,10 +3003,10 @@ document.addEventListener('click',e=>{
     case 'notifTeste':{const para=destinatariosGestor();if(!notifCfg().url)return toast('Salve primeiro a URL do serviço de envio.',true);if(!para.length)return toast('Nenhum gestor com e-mail cadastrado.',true);
       enviarEmail(para,'Partner Compras: teste de notificação',`<p>Teste de envio automático do <b>Partner Compras</b> (${esc(db.config.empresa)}).</p><p>Você receberá um aviso como este sempre que houver uma requisição <b>emergencial</b> aguardando aprovação.</p>`)
         .then(()=>toast('E-mail de teste enviado para: '+para.join(', ')+'. Confira a caixa de entrada (e o spam).')).catch(()=>toast('Falha ao chamar o serviço de envio.',true));return;}
-    case 'bioAtivar':return bioAtivar();
+    case 'bioAtivar':ui.bioPerg=false;return bioAtivar();
     case 'bioDesativar':return bioDesativar();
     case 'bioEntrar':return bioEntrar(el.dataset.mod);
-    case 'bioNao':try{localStorage.setItem(BIO_NAO,'1');}catch(x){}document.getElementById('bioOferta')?.remove();toast('Você pode ativar depois pelo botão 🔑 (Minha conta).');return;
+    case 'bioNao':ui.bioPerg=false;document.querySelector('.modal')?.remove();try{localStorage.setItem(BIO_NAO,'1');}catch(x){}document.getElementById('bioOferta')?.remove();toast('Você pode ativar depois pelo botão 🔑 (Minha conta).');return;
     case 'sairAparelho':return sairDoAparelho();
     case 'sair':if(NUVEM){sairNuvem();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;}delete sessao[ui.mod];salvarSessao();ui={...ui,mod:null,view:null,id:null};toast('Você saiu do módulo.');break;
     case 'novoUser':ui.editUser='novo';render();document.getElementById('userForm')?.scrollIntoView({behavior:'smooth'});return;
@@ -3060,10 +3114,11 @@ document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k===
   if(e.target.id==='cdBusca'){filtrarCd(e.target.value);return;}
   if(e.target.classList&&e.target.classList.contains('cvv')){const v=parseFloat(e.target.value),t=document.getElementById('cvt_'+e.target.dataset.i);if(t)t.textContent=v>0?fmt(v*(+e.target.dataset.q)):'—';return;}
   if(e.target.dataset&&e.target.dataset.k==='rq_busca'&&ui.reqDraft){ui.reqDraft.busca=e.target.value;filtrarMatsReq();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.instalar||ui.minhaSenha)){ui.instalar=false;ui.minhaSenha=false;render();return;}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.instalar||ui.minhaSenha||ui.bioPerg)){ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;render();return;}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('.bidbox input')){e.preventDefault();e.target.parentElement.querySelector('button').click();}
 });
+document.addEventListener('change',e=>{if(e.target.matches&&e.target.matches('input[data-logo]')){const f=e.target.files&&e.target.files[0];e.target.value='';if(f)logoEnviar(f);return;}});
 document.addEventListener('change',e=>{
   if(e.target.name==='formato'&&e.target.form)e.target.form.dataset.fmt=e.target.value;
   if(e.target.name==='grupo'&&e.target.form){const o=e.target.selectedOptions[0];e.target.form.dataset.ca=o&&o.dataset.ca==='1'?'1':'0';}
