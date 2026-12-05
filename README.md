@@ -56,3 +56,15 @@ Firestore do projeto **partner-compras** e funciona em qualquer aparelho:
   concorrentes; propostas lacradas só aparecem depois do fim de cada rodada. O horário dos lances é o do servidor.
 - Regras de segurança: `firestore.rules` (publicadas no console do Firebase).
 - O arquivo `.html` baixado e aberto no computador continua funcionando no modo local (dados só naquele navegador).
+
+## Empresas (um projeto Firebase por empresa)
+
+| Endereço | Empresa | Projeto Firebase |
+|---|---|---|
+| `/sistema-compras/` | Partner | `partner-compras` |
+| `/sistema-compras/essencis/` | Catarinense Engenharia Ambiental (Essencis) | `partner-compras-essencis` (conta essencisjoinville@gmail.com) |
+
+A pasta de cada empresa tem só um `index.html` que carrega o app principal e um `manifest.webmanifest` próprio
+(app instalável separado). A configuração do Firebase de cada empresa fica em `EMPRESAS`, no início do script do `index.html`.
+Para uma nova empresa: criar o projeto (Firestore + Authentication e-mail/senha e anônimo + domínio `eguilherme88-wq.github.io`),
+publicar `firestore.rules`, adicionar a entrada em `EMPRESAS` e copiar a pasta `essencis/` com o novo nome.

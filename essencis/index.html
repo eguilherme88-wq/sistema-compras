@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partner Compras · Essencis</title>
+<meta name="theme-color" content="#14213d">
+<!-- Partner Compras da Catarinense Engenharia Ambiental (Essencis): usa o projeto Firebase
+     partner-compras-essencis. Esta página só carrega o app principal (../index.html); o app
+     reconhece a empresa pelo endereço /essencis/. © Partner Sistemas Modulares. -->
+</head>
+<body style="margin:0;background:#14213d;color:#fff;font:15px system-ui,Segoe UI,Arial,sans-serif">
+<p id="carregando" style="padding:32px;text-align:center">Carregando Partner Compras…</p>
+<script>
+(async()=>{
+  try{
+    const r=await fetch('../index.html',{cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const html=(await r.text()).replace(/<head>/i,'<head><base href="../">');
+    document.open();document.write(html);document.close();
+  }catch(e){
+    document.getElementById('carregando').textContent='Não foi possível carregar o sistema. Verifique a internet e tente de novo.';
+  }
+})();
+</script>
+</body>
+</html>

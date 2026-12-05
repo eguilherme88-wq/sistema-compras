@@ -5,12 +5,14 @@
  *  - não intercepta pedidos de outros endereços (Firebase, CDN etc.).
  * © Partner Sistemas Modulares. Todos os direitos reservados.
  */
-const VERSAO = 'partner-compras-v30';
+const VERSAO = 'partner-compras-v31';
 const PREFIXO = 'partner-compras-';
 const ARQUIVOS = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './essencis/',
+  './essencis/manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -42,16 +44,18 @@ self.addEventListener('fetch', event => {
   const escopo = new URL(self.registration.scope);
   if (url.origin !== escopo.origin || !url.pathname.startsWith(escopo.pathname)) return;
 
-  // Páginas: rede primeiro (pega atualizações), cache se estiver sem internet
-  if (req.mode === 'navigate') {
+  // Páginas (e o index.html pedido pelo app de cada empresa, ex.: /essencis/): rede primeiro,
+  // cache se estiver sem internet. Cada endereço fica guardado com a própria chave.
+  const pagina = req.mode === 'navigate' || /\/index\.html$/.test(url.pathname);
+  if (pagina) {
+    const chave = url.origin + url.pathname.replace(/\/$/, '/index.html');
     event.respondWith((async () => {
       try {
-        const resp = await fetch(req);
-        const c = await caches.open(VERSAO);
-        c.put('./index.html', resp.clone());
+        const resp = await fetch(req, { cache: 'no-store' });
+        if (resp.ok) (await caches.open(VERSAO)).put(chave, resp.clone());
         return resp;
       } catch (e) {
-        return (await caches.match('./index.html', { ignoreSearch: true })) ||
+        return (await caches.match(chave)) || (await caches.match('./index.html', { ignoreSearch: true })) ||
           new Response('<!doctype html><meta charset="utf-8"><title>Partner Compras</title><body style="font:16px system-ui;padding:32px">Sem conexão e sem cópia salva. Abra o app uma vez com internet.</body>',
             { headers: { 'Content-Type': 'text/html; charset=utf-8' }, status: 503 });
       }

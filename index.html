@@ -357,6 +357,18 @@ header .tools{margin-left:auto}
 <input type="file" id="importFile" accept="application/json" hidden>
 <input type="file" id="funcFile" accept=".json,application/json" hidden>
 <script>
+/* ===================== Empresas (cada uma com o próprio projeto Firebase) =====================
+   Endereço principal (/sistema-compras/) = Partner (projeto partner-compras).
+   /sistema-compras/essencis/ = Catarinense Engenharia Ambiental (projeto partner-compras-essencis).
+   A pasta de cada empresa só tem um index.html pequeno que carrega este mesmo arquivo. */
+const EMPRESAS={
+  essencis:{nome:'Essencis',fb:{apiKey:'AIzaSyCX2qlUAu33qzTxEghbYO51XeybpLj6HYU',authDomain:'partner-compras-essencis.firebaseapp.com',projectId:'partner-compras-essencis',
+    storageBucket:'partner-compras-essencis.firebasestorage.app',messagingSenderId:'855289369295',appId:'1:855289369295:web:05ce67e831c049ec365dba'}}
+};
+const EMPRESA_ID=(location.pathname.match(/\/([a-z0-9-]+)\/(?:index\.html)?$/)||[])[1];
+const EMPRESA_APP=(EMPRESA_ID&&EMPRESAS[EMPRESA_ID])?{id:EMPRESA_ID,...EMPRESAS[EMPRESA_ID]}:{id:''};
+// dados guardados no aparelho (sessão, biometria, logomarca, cópias) separados por empresa
+if(EMPRESA_APP.id)(()=>{const pre=EMPRESA_APP.id+':';for(const m of ['getItem','setItem','removeItem']){const o=Storage.prototype[m];Storage.prototype[m]=function(k,...r){return o.call(this,pre+k,...r);};}})();
 /* ===================== Utilitários ===================== */
 const KEY='leilaoReverso_v1';
 const app=document.getElementById('app');
@@ -414,7 +426,7 @@ const nv={pronto:false,inicializado:undefined,user:null,perfil:null,raw:null,car
 /* ===================== NUVEM (Firebase: partner-compras) ===================== */
 // Dados da empresa no Firestore (somente usuários ativos), login por matrícula (Firebase Auth),
 // portal do fornecedor com login anônimo + convite. As regras de segurança ficam no Firestore.
-const FB_CFG={apiKey:'AIzaSyDHr9He1ZvUsb707xu_TF8_2pea8baW0PU',authDomain:'partner-compras.firebaseapp.com',projectId:'partner-compras',
+const FB_CFG=EMPRESA_APP.fb||{apiKey:'AIzaSyDHr9He1ZvUsb707xu_TF8_2pea8baW0PU',authDomain:'partner-compras.firebaseapp.com',projectId:'partner-compras',
   storageBucket:'partner-compras.firebasestorage.app',messagingSenderId:'152042282155',appId:'1:152042282155:web:d26324277f7de6e74cebee'};
 const FBV='10.13.2';
 const EMAIL_DOM='login.partnercompras.app';
@@ -1466,9 +1478,9 @@ const IC_FSX='<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 
 // Separado dos outros apps do mesmo domínio (ex.: SST Modular em /sistema-sst/): escopo, id, nome, ícones e cache próprios.
 const PWA={prompt:null,novaVersao:null,web:/^https?:$/.test(location.protocol),
   instalado:(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true};
-const URL_APP='https://eguilherme88-wq.github.io/sistema-compras/';
+const URL_APP='https://eguilherme88-wq.github.io/sistema-compras/'+(EMPRESA_APP.id?EMPRESA_APP.id+'/':'');
 if(PWA.web){
-  const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);
+  const l=document.createElement('link');l.rel='manifest';l.href=EMPRESA_APP.id?EMPRESA_APP.id+'/manifest.webmanifest':'manifest.webmanifest';document.head.appendChild(l);
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(reg=>{
       const avisar=w=>{PWA.novaVersao=w;render();};

@@ -1,0 +1,84 @@
+{
+  "id": "./?app=partner-compras-essencis",
+  "name": "Partner Compras · Essencis",
+  "short_name": "Compras Essencis",
+  "description": "Requisição de compras e leilão reverso — Catarinense Engenharia Ambiental (Essencis). © Partner Sistemas Modulares.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "./?app=partner-compras-essencis",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#14213d",
+  "theme_color": "#14213d",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "../icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Requisição de Compras",
+      "short_name": "Requisições",
+      "url": "./?app=partner-compras&modulo=req",
+      "icons": [
+        {
+          "src": "../icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Leilão Reverso",
+      "short_name": "Leilão",
+      "url": "./?app=partner-compras&modulo=leilao",
+      "icons": [
+        {
+          "src": "../icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "../screenshots/desktop.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Escolha do módulo no computador"
+    },
+    {
+      "src": "../screenshots/celular.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Leilão reverso no celular"
+    }
+  ]
+}
