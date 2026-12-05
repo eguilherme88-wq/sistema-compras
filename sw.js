@@ -5,7 +5,7 @@
  *  - não intercepta pedidos de outros endereços (Firebase, CDN etc.).
  * © Partner Sistemas Modulares. Todos os direitos reservados.
  */
-const VERSAO = 'partner-compras-v31';
+const VERSAO = 'partner-compras-v32';
 const PREFIXO = 'partner-compras-';
 const ARQUIVOS = [
   './',
@@ -46,7 +46,7 @@ self.addEventListener('fetch', event => {
 
   // Páginas (e o index.html pedido pelo app de cada empresa, ex.: /essencis/): rede primeiro,
   // cache se estiver sem internet. Cada endereço fica guardado com a própria chave.
-  const pagina = req.mode === 'navigate' || /\/index\.html$/.test(url.pathname);
+  const pagina = req.mode === 'navigate' || /\/(index\.html)?$/.test(url.pathname);
   if (pagina) {
     const chave = url.origin + url.pathname.replace(/\/$/, '/index.html');
     event.respondWith((async () => {

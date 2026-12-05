@@ -13,14 +13,26 @@
 <p id="carregando" style="padding:32px;text-align:center">Carregando Partner Compras…</p>
 <script>
 (async()=>{
+  const msg=t=>{const e=document.getElementById('carregando');if(e)e.textContent=t;};
+  // O app principal tem o marcador EMPRESA_APP. Se vier outra coisa (cópia antiga guardada no aparelho),
+  // limpa as cópias do Partner Compras, ativa a versão nova do app e recarrega uma vez.
   try{
-    const r=await fetch('../index.html',{cache:'no-store'});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    const html=(await r.text()).replace(/<head>/i,'<head><base href="../">');
-    document.open();document.write(html);document.close();
+    const r=await fetch('../index.html',{cache:'no-store'});const html=await r.text();
+    if(!r.ok||!html.includes('EMPRESA_APP'))throw new Error('copia');
+    document.open();document.write(html.replace(/<head>/i,'<head><base href="../">'));document.close();
   }catch(e){
-    document.getElementById('carregando').textContent='Não foi possível carregar o sistema. Verifique a internet e tente de novo.';
+    let tentou=false;try{tentou=!!sessionStorage.getItem('pc_loader_retry');sessionStorage.setItem('pc_loader_retry','1');}catch(x){}
+    if(!tentou){
+      msg('Atualizando o sistema…');
+      try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration('../');
+        if(reg){await reg.update().catch(()=>{});const w=reg.waiting||reg.installing;if(w)w.postMessage('partner-compras:atualizar');}}catch(x){}
+      try{for(const k of await caches.keys())if(k.startsWith('partner-compras-'))await caches.delete(k);}catch(x){}
+      setTimeout(()=>location.reload(),1500);return;
+    }
+    try{sessionStorage.removeItem('pc_loader_retry');}catch(x){}
+    msg('Não foi possível carregar o sistema. Verifique a internet e tente de novo.');
   }
+  try{sessionStorage.removeItem('pc_loader_retry');}catch(x){}
 })();
 </script>
 </body>
