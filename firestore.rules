@@ -17,6 +17,18 @@ service cloud.firestore {
     match /sistema/init { allow get: if true; allow create: if naoAnonimo() && !iniciado() && getAfter(docU()).data.perfil == 'admin'; }
     match /sistema/matriz { allow get: if staff(); allow write: if gerenciaUsuarios() || bootstrap(); }
     match /sistema/estado { allow get: if staff(); allow write: if staffW(); }
+    // Integração com a Análise Crítica da Diretoria (Partner): chave guardada aqui (só a equipe lê)
+    // e resumo mensal só com números, legível por quem tem a chave (ninguém lista a coleção).
+    match /sistema/integracao { allow get: if staff(); allow write: if staffW(); }
+    match /integracaoAnaliseCritica/{chave} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if staffW()
+        && getAfter(/databases/$(database)/documents/sistema/integracao).data.chave == chave
+        && request.resource.data.keys().hasOnly(['versao', 'meses'])
+        && request.resource.data.meses is map;
+      allow delete: if staffW();
+    }
 
     match /usuarios/{uid} {
       allow get: if staff() || (request.auth != null && request.auth.uid == uid);

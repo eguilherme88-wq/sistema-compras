@@ -552,11 +552,38 @@ function projecao(l){return {id:l.id,titulo:l.titulo,formato:l.formato,totalRoda
   assinaturas:(l.assinaturas||[]).map(a=>({forn:a.forn,itens:a.itens,total:a.total,ts:a.ts,hash:a.hash})),
   assinaturaComprador:l.assinaturaComprador?{empresa:l.assinaturaComprador.empresa,cnpj:l.assinaturaComprador.cnpj,responsavel:l.assinaturaComprador.responsavel,cargo:l.assinaturaComprador.cargo,ts:l.assinaturaComprador.ts,hash:l.assinaturaComprador.hash}:null,
   hashDoc:l.hashDoc||null};}
+/* ---------- Integração com a Análise Crítica da Diretoria (Partner) ----------
+   Resumo mensal só com números (sem nomes, materiais ou valores), publicado em
+   integracaoAnaliseCritica/{chave}. A chave é gerada em Configurações (Administrador).
+   - Requisições: contadas no mês do primeiro envio para aprovação (rascunhos ficam fora).
+   - Compras: pedidos emitidos (exceto cancelados) e leilões encerrados, no mês em que ocorreram;
+     é emergencial a compra ligada a pelo menos uma requisição emergencial. */
+function resumoIntegracao(d){
+  const m={},mes=t=>{const x=new Date(t),k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');return m[k]||(m[k]={reqTotal:0,reqEmerg:0,comprasTotal:0,comprasEmerg:0});};
+  const reqs=d.requisicoes||[],porId=new Map(reqs.map(r=>[r.id,r])),emerg=ids=>(ids||[]).some(id=>(porId.get(id)||{}).prioridade==='emergencial');
+  reqs.forEach(r=>{const e=(r.log||[]).find(x=>/^Enviada/.test(x.acao||''));if(!e||!e.ts)return;const x=mes(e.ts);x.reqTotal++;if(r.prioridade==='emergencial')x.reqEmerg++;});
+  const peds=(d.pedidos||[]).slice();reqs.forEach(r=>{if(r.pedido&&!peds.some(p=>(p.reqIds||[]).includes(r.id)))peds.push({...r.pedido,reqIds:[r.id]});});
+  peds.forEach(p=>{if(!p.ts||(p.status||'enviado')==='cancelado')return;const x=mes(p.ts);x.comprasTotal++;if(emerg(p.reqIds))x.comprasEmerg++;});
+  (d.leiloes||[]).forEach(l=>{if(l.status!=='encerrado'||!l.encerradoEm)return;const x=mes(l.encerradoEm);x.comprasTotal++;if(emerg(l.requisicoes))x.comprasEmerg++;});
+  const pct=(a,b)=>b?Math.round(1000*a/b)/10:null,out={};
+  Object.keys(m).sort().forEach(k=>{const x=m[k];out[k]={...x,reqEmergPct:pct(x.reqEmerg,x.reqTotal),comprasEmergPct:pct(x.comprasEmerg,x.comprasTotal)};});
+  return out;
+}
+const chaveIntegracao=()=>db.config&&db.config.integracaoChave?FB_CFG.projectId+':'+db.config.integracaoChave:'';
+function novaChaveIntegracao(){const a=new Uint8Array(30);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function vIntegracao(){
+  const k=chaveIntegracao();
+  return `<div class="card"><h2>Integração com a Análise Crítica</h2><p class="small muted" style="margin-top:0">Envia ao app <b>Análise Crítica da Diretoria</b>, mês a mês, o percentual de <b>requisições emergenciais</b> (emergenciais ÷ requisições enviadas para aprovação) e de <b>compras emergenciais</b> (pedidos e leilões ligados a requisições emergenciais ÷ todas as compras). Só números são enviados: nenhum nome, material ou valor.</p>
+    ${NUVEM?`<p class="small muted">Gere a chave, copie e cole no app Análise Crítica em <b>Indicadores › Integrar Compras</b>. Os números se atualizam sozinhos a cada requisição, aprovação, pedido ou leilão.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input readonly id="integChave" value="${esc(k)}" placeholder="Nenhuma chave gerada" style="flex:1;min-width:260px;font-family:Consolas,monospace"><button type="button" class="btn sec" data-act="integCopiar">Copiar</button><button type="button" class="btn" data-act="integGerar">${k?'Gerar nova chave':'Gerar chave'}</button></div>`
+    :'<div class="note warn">Disponível só no endereço publicado (dados na nuvem).</div>'}</div>`;
+}
 // Documentos do Firestore que representam o estado atual (para comparar e gravar só o que mudou)
 function docsDe(d){
   const out={},put=(p,data)=>{out[p]={data,k:JSON.stringify(data)};};
   const est={};ESTADO_KEYS.forEach(k=>{if(d[k]!==undefined)est[k]=d[k];});put('sistema/estado',{json:JSON.stringify(est)});
   if(d.matriz&&(can('usuarios')||nv.gravarMatriz))put('sistema/matriz',{master:d.matriz.master||{},usuario:d.matriz.usuario||{}});
+  if(d.config&&d.config.integracaoChave){put('sistema/integracao',{chave:d.config.integracaoChave});put('integracaoAnaliseCritica/'+d.config.integracaoChave,{versao:1,meses:resumoIntegracao(d)});}
   (d.requisicoes||[]).forEach(r=>put('requisicoes/'+r.id,{json:JSON.stringify(r)}));
   (d.precos||[]).forEach(r=>put('precos/'+r.id,{json:JSON.stringify(r)}));
   (d.emails||[]).forEach(r=>put('emails/'+r.id,{json:JSON.stringify(r)}));
@@ -579,7 +606,7 @@ function nuvemSalvar(){
   if(!nv.raw||!nv.carregado)return;
   const novo=docsDe(db),ant=nv.ultimo||{},ops=[];
   for(const p in novo)if(!ant[p]||ant[p].k!==novo[p].k)ops.push(['set',p,novo[p].data]);
-  for(const p in ant)if(!novo[p]&&/^(requisicoes|precos|emails|leiloes|pedidos|publico|convites|pedidoPub|cotacoes|cotacaoPub)\//.test(p))ops.push(['del',p]);
+  for(const p in ant)if(!novo[p]&&/^(requisicoes|precos|emails|leiloes|pedidos|publico|convites|pedidoPub|cotacoes|cotacaoPub|integracaoAnaliseCritica)\//.test(p))ops.push(['del',p]);
   nv.ultimo=novo;if(!ops.length)return _fila;
   const F=nv.F;nv.salvando=(nv.salvando||0)+1;
   _fila=_fila.then(async()=>{for(let i=0;i<ops.length;i+=400){const b=F.writeBatch(F.fs);
@@ -1211,7 +1238,7 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={cotNova:'leilao.criar',cotDaReq:'leilao.criar',ctAdd:'leilao.criar',cotEncerrar:'leilao.criar',cotReabrir:'leilao.criar',cotCancelar:'leilao.criar',cotAprovar:'leilao.criar',cotReenviar:'leilao.criar',pedidoPV:'leilao.criar',pvAdd:'leilao.criar',pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={integGerar:'config',integCopiar:'config',cotNova:'leilao.criar',cotDaReq:'leilao.criar',ctAdd:'leilao.criar',cotEncerrar:'leilao.criar',cotReabrir:'leilao.criar',cotCancelar:'leilao.criar',cotAprovar:'leilao.criar',cotReenviar:'leilao.criar',pedidoPV:'leilao.criar',pvAdd:'leilao.criar',pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
@@ -2450,7 +2477,7 @@ document.addEventListener('fullscreenchange',()=>{const fr=document.getElementBy
   fr.style.height=on?'100%':'';try{fr.contentWindow.__setFS(on);}catch(e){}});
 function vConfig(){
   const c=sstCfg(),lg=logoEmp();
-  return `${vNotif()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
+  return `${vNotif()}${vIntegracao()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
     <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap"><div class="logoPrev">${lg?`<img src="${esc(lg)}" alt="Logomarca">`:'<span class="small muted">sem logomarca</span>'}</div>
     <div><label class="btn" style="display:inline-block;cursor:pointer">${lg?'Trocar logomarca':'Enviar logomarca'}<input type="file" accept="image/*" data-logo hidden></label>
     ${lg?'<button type="button" class="btn sec" data-act="logoRemover" style="margin-left:6px">Remover</button>':''}</div></div></div><div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
@@ -3119,6 +3146,10 @@ document.addEventListener('click',e=>{
     case 'lance':{const inp=document.querySelector(`[data-k^="v_"][data-k$="_${el.dataset.i}"]`);return darLance(el.dataset.t,+el.dataset.i,inp?inp.value:'');}
     case 'export':{const b=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const x=document.createElement('a');x.href=URL.createObjectURL(b);x.download='leilao-reverso-dados.json';x.click();return;}
     case 'import':document.getElementById('importFile').click();return;
+    case 'integGerar':{if(!NUVEM)return;if(db.config.integracaoChave&&!confirm('Gerar uma nova chave? A chave atual deixa de funcionar e será preciso colar a nova no app Análise Crítica.'))return;
+      db.config.integracaoChave=novaChaveIntegracao();save();toast('Chave gerada. Copie e cole no app Análise Crítica em Indicadores › Integrar Compras.');break;}
+    case 'integCopiar':{const k=chaveIntegracao();if(!k)return toast('Gere a chave primeiro.',true);
+      (navigator.clipboard?navigator.clipboard.writeText(k):Promise.reject()).then(()=>toast('Chave copiada.')).catch(()=>{const i=document.getElementById('integChave');if(i){i.select();}toast('Selecione a chave e copie com Ctrl+C.',true);});return;}
     case 'reset':if(NUVEM)return;if(confirm('Apagar todos os dados e recomeçar com exemplos?')){db=seed();save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:null,id:null};}break;
   }
   render();
