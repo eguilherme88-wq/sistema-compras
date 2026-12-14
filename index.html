@@ -105,19 +105,27 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 #print .sign div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:9pt}
 #print .foot{margin-top:16px;font-size:8pt;color:#666}
 .layout{display:flex;min-height:100vh}
-.side{width:250px;flex:none;background:var(--nav);color:#cfd6e6;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto;z-index:20}
-.brand{padding:20px 18px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.side{width:250px;flex:none;background:var(--nav);color:#cfd6e6;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto;z-index:20;scrollbar-width:none}
+.side::-webkit-scrollbar{display:none}
+/* menu se compacta sozinho quando não cabe na altura da janela (níveis c1 e c2) */
+.side.c1 .it{padding:4px 10px}.side.c1 .sec{padding:8px 20px 2px}.side.c1 .brand{padding:12px 16px 8px}.side.c1 .brand .clogo img{max-height:44px}
+.side.c2 .it{padding:3px 10px;font-size:13px}.side.c2 .it svg{width:16px;height:16px}.side.c2 .sec{padding:6px 20px 1px;font-size:9.5px}
+.side.c2 .brand{padding:10px 16px 8px}.side.c2 .brand .clogo{min-height:0;margin-bottom:2px}.side.c2 .brand .clogo img{max-height:38px}.side.c2 .back{margin-top:6px;padding:4px 10px}.side.c2 .sfoot{padding:5px 20px}
+.side.c3 .it{padding:2px 10px;font-size:12.5px}.side.c3 .sec{padding:4px 20px 0;font-size:9px}.side.c3 .brand small,.side.c3 .sfoot{display:none}.side.c3 .brand .clogo img{max-height:30px}
+.brand{padding:14px 16px 10px;border-bottom:1px solid rgba(255,255,255,.08)}
 .brand .logo{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:15.5px;line-height:1.2}
 .brand .logo i{width:34px;height:34px;border-radius:9px;background:#0f5c8c;display:grid;place-items:center;flex:none}
 .brand .logo svg{width:19px;height:19px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-.brand .clogo{background:#fff;border-radius:10px;padding:8px 10px;margin:0 0 14px;display:flex;align-items:center;justify-content:center;min-height:48px}
-.brand .clogo img{display:block;max-width:100%;max-height:60px;object-fit:contain}
+.brand .clogo{background:transparent;padding:0 2px;margin:0 0 6px;display:flex;align-items:center;justify-content:flex-start;min-height:40px}
+.brand .clogo img{display:block;max-width:100%;max-height:52px;object-fit:contain}
+.clogo img.flt{filter:brightness(0) invert(1)}.clogo-ph{display:block;height:40px}
 .layout.mini .side .brand .clogo{padding:4px;margin-bottom:10px;min-height:0}.layout.mini .side .brand .clogo img{max-height:30px}
-.home .clogo{background:#fff;border-radius:10px;padding:6px 10px;display:inline-flex;align-items:center;margin-right:12px;vertical-align:middle}.home .clogo img{display:block;max-height:46px;max-width:180px;object-fit:contain}
+.home .clogo{background:transparent;padding:0;display:inline-flex;align-items:center;margin-right:12px;vertical-align:middle}.home .clogo img{display:block;max-height:46px;max-width:180px;object-fit:contain}
 .logoPrev{display:flex;align-items:center;justify-content:center;width:240px;height:96px;border:1px dashed var(--line);border-radius:10px;background:#fff}.logoPrev img{max-width:220px;max-height:80px;object-fit:contain}
-.brand small{display:block;color:#8e9ab5;font-size:12px;margin-top:8px;font-weight:400}
-.side .sec{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#7d89a6;padding:18px 20px 6px;font-weight:700}
-.side .it{display:flex;align-items:center;gap:11px;width:calc(100% - 16px);margin:1px 8px;padding:9px 12px;border:0;background:transparent;color:#cfd6e6;font:inherit;font-size:14px;border-radius:7px;cursor:pointer;text-align:left}
+.brand small{display:block;color:#8e9ab5;font-size:12px;margin-top:2px;font-weight:400}
+.side .sec{font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:#7d89a6;padding:10px 20px 3px;font-weight:700}
+.side .it{display:flex;align-items:center;gap:10px;width:calc(100% - 16px);margin:1px 8px;padding:6px 10px;border:0;background:transparent;color:#cfd6e6;font:inherit;font-size:13.5px;line-height:1.25;border-radius:7px;cursor:pointer;text-align:left}
+.side .it>span:not(.badge){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .side .it svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .side .it:hover{background:rgba(255,255,255,.07);color:#fff}
 .side .it.on{background:#0f5c8c;color:#fff}
@@ -142,7 +150,7 @@ tr.grp td{background:var(--grp);font-weight:700;color:var(--grptx);font-size:13p
 .side .wfmais{width:100%;background:transparent;border:0;color:#8fc1ec;font:inherit;font-size:12px;padding:5px;cursor:pointer;text-align:right}
 .side .wfvazio{font-size:12px;color:#9aa6c2;padding:4px}
 @media (prefers-reduced-motion:reduce){.side .wfh b.emg{animation:none}}
-.side .sfoot{margin-top:auto;padding:14px 20px;font-size:11.5px;color:#7d89a6;border-top:1px solid rgba(255,255,255,.08)}
+.side .sfoot{margin-top:auto;padding:8px 20px;font-size:11px;color:#7d89a6;border-top:1px solid rgba(255,255,255,.08)}
 .side .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .content{flex:1;min-width:0}
 .topbar{background:var(--card);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:10;min-height:62px}
@@ -292,7 +300,7 @@ header .tools{margin-left:auto}
 .mod .stats span.live{background:var(--okbg);color:var(--ok)}
 .mod .go{margin-top:auto;color:var(--pri);font-weight:700}
 .home-foot{max-width:1040px;width:100%;margin:22px auto 30px;padding:0 20px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;color:var(--mut);font-size:12.5px}
-.side .back{display:flex;align-items:center;gap:8px;margin:12px 0 0;padding:8px 12px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:transparent;color:#cfd6e6;font:inherit;font-size:13px;cursor:pointer;width:100%}
+.side .back{display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:6px 12px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:transparent;color:#cfd6e6;font:inherit;font-size:13px;cursor:pointer;width:100%}
 .side .back svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .side .back:hover{background:rgba(255,255,255,.07);color:#fff}
 .t-emerg{background:var(--bad);color:#fff;animation:pulso 1.6s ease-in-out infinite}
@@ -918,7 +926,26 @@ const LOGO_KEY='partnerCompras_logo';
 function logoEmp(){const l=db&&db.config&&db.config.logo;if(l)return l;if(NUVEM&&nv.carregado)return '';try{return localStorage.getItem(LOGO_KEY)||'';}catch(e){return '';}}
 // guarda cópia no aparelho para a logo aparecer já na tela inicial, antes do login
 function logoCache(){try{const l=db&&db.config&&db.config.logo;if(l)localStorage.setItem(LOGO_KEY,l);else localStorage.removeItem(LOGO_KEY);}catch(e){}}
-const logoHtml=()=>{const l=logoEmp();return l?`<div class="clogo"><img src="${esc(l)}" alt="${esc((db.config&&db.config.empresa)||'Logomarca')}"></div>`:'';};
+/* Logomarca em branco sobre o fundo escuro do menu: a imagem é convertida uma vez
+   (fundo claro da imagem vira transparente e o desenho fica branco). */
+const _lb={src:'',url:'',falhou:false};
+function logoBranco(src){
+  if(_lb.src===src)return _lb.url;
+  _lb.src=src;_lb.url='';_lb.falhou=false;
+  const im=new Image();
+  im.onload=()=>{if(_lb.src!==src)return;
+    try{const k=Math.min(1,800/(im.naturalWidth||1)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*k));c.height=Math.max(1,Math.round(im.naturalHeight*k));
+      const x=c.getContext('2d');x.drawImage(im,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),q=d.data,W=c.width,H=c.height;
+      const cant=[0,(W-1)*4,(H-1)*W*4,(H*W-1)*4],fundoClaro=cant.every(i=>q[i+3]>200&&Math.min(q[i],q[i+1],q[i+2])>215);
+      for(let i=0;i<q.length;i+=4){let a=q[i+3];if(fundoClaro){const dist=255-Math.min(q[i],q[i+1],q[i+2]);a=Math.round(a*Math.max(0,Math.min(1,(dist-18)/60)));}q[i]=q[i+1]=q[i+2]=255;q[i+3]=a;}
+      x.putImageData(d,0,0);_lb.url=c.toDataURL('image/png');}
+    catch(e){_lb.url=src;_lb.falhou=true;}
+    render();};
+  im.onerror=()=>{if(_lb.src===src){_lb.url=src;_lb.falhou=true;render();}};
+  im.src=src;return '';
+}
+const logoHtml=()=>{const l=logoEmp();if(!l)return '';const b=logoBranco(l);
+  return `<div class="clogo">${b?`<img src="${esc(b)}" class="${_lb.falhou?'flt':''}" alt="${esc((db.config&&db.config.empresa)||'Logomarca')}">`:'<span class="clogo-ph"></span>'}</div>`;};
 async function logoEnviar(file){
   if(!can('config'))return toast('Só o administrador pode alterar a logomarca.',true);
   if(!file||!/^image\//.test(file.type))return toast('Escolha um arquivo de imagem.',true);
@@ -1447,6 +1474,9 @@ function resumo(l){
 }
 
 /* ===================== Render ===================== */
+function ajustarMenu(){const s=document.querySelector('.side');if(!s)return;s.classList.remove('c1','c2','c3');if(window.matchMedia('(max-width:860px)').matches)return;
+  for(const c of ['c1','c2','c3']){if(s.scrollHeight<=s.clientHeight+1)break;s.classList.add(c);}}
+window.addEventListener('resize',()=>{clearTimeout(window._am);window._am=setTimeout(ajustarMenu,80);});
 function render(){
   if(document.fullscreenElement&&document.fullscreenElement.id==='fluxoFrame')return; // fluxograma em tela cheia: não redesenhar por baixo
   const keep={},act=document.activeElement?.dataset?.k;
@@ -1458,7 +1488,7 @@ function render(){
   else if(mp&&(!NUVEM||nv.pronto))renderPedidoPortal(decodeURIComponent(mp[1]));
   else if(mp)app.innerHTML=telaEspera('Conectando ao servidor…');
   else if(NUVEM&&telaNuvem(m)){}
-  else if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();
+  else if(m)renderPortal(decodeURIComponent(m[1]));else{renderAdmin();ajustarMenu();
     if(ui.mod&&usuarioAtual()){document.querySelectorAll('main [data-act]').forEach(el=>{const p=PERM_ACT[el.dataset.act];if(p&&!can(p))el.style.display='none';});
       document.querySelectorAll('main form[data-form]').forEach(f=>{const p=FORM_PERM[f.dataset.form];if(p&&!can(p)){f.style.display='none';const c=f.closest('.card');if(c&&!c.querySelector('table'))c.style.display='none';}});}}
   if(NUVEM)document.querySelectorAll('[data-act="demo"],[data-act="reset"]').forEach(el=>el.remove());
@@ -1654,8 +1684,8 @@ function renderAdmin(){
     ${can('leilao.ver')?it('pendentes','Compras pendentes',nAprov||'','tab',ui.tab==='pendentes',nAprov>0):''}
     ${can('leilao.ver')?it('leiloes','Leilões',ativos?ativos+' ativo'+(ativos>1?'s':''):(db.leiloes.length||''),'tab',ui.tab==='leiloes'&&!novoOn,ativos>0):''}
     ${can('leilao.criar')?it('novo','Novo leilão',null,'novoMenu',novoOn):''}
-    ${can('leilao.criar')?it('cotacao','Cotação (mín. 3 fornecedores)',(()=>{const n=(db.cotacoes||[]).filter(c=>c.status==='aberta'||c.status==='encerrada'||['aguardando','revisao'].includes(cstCot(c))).length;return n||'';})(),'tab',ui.tab==='cotacao',(db.pedidos||[]).some(p=>ehCot(p)&&pst(p)==='revisao')):''}
-    ${can('leilao.criar')?it('pequenoValor','Pequeno valor (sem cotação)',(db.pedidos||[]).filter(p=>ehPV(p)&&pst(p)==='revisao').length||'','tab',ui.tab==='pequenoValor',(db.pedidos||[]).some(p=>ehPV(p)&&pst(p)==='revisao')):''}
+    ${can('leilao.criar')?it('cotacao','Cotação (mín. 3 fornec.)',(()=>{const n=(db.cotacoes||[]).filter(c=>c.status==='aberta'||c.status==='encerrada'||['aguardando','revisao'].includes(cstCot(c))).length;return n||'';})(),'tab',ui.tab==='cotacao',(db.pedidos||[]).some(p=>ehCot(p)&&pst(p)==='revisao')):''}
+    ${can('leilao.criar')?it('pequenoValor','Pequeno valor (s/ cotação)',(db.pedidos||[]).filter(p=>ehPV(p)&&pst(p)==='revisao').length||'','tab',ui.tab==='pequenoValor',(db.pedidos||[]).some(p=>ehPV(p)&&pst(p)==='revisao')):''}
     ${can('leilao.criar')?it('compraDireta','Compra direta (contrato)',pedRevisao()?pedRevisao()+' p/ aprovar':'','tab',ui.tab==='compraDireta',pedRevisao()>0):''}
     <div class="sec">Cadastros</div>
     ${it('materiais','Materiais',db.materiais.length,'tab',ui.tab==='materiais')}
@@ -1670,7 +1700,7 @@ function renderAdmin(){
     <div class="sec">Ajuda</div>
     ${it('fluxo','Fluxograma do processo',null,'tab',ui.tab==='fluxo')}`;
   const side=`<aside class="side">
-    <div class="brand">${logoHtml()}<div class="logo"><i>${svg(marca[0])}</i><span>${marca[1]}<br><span style="font-weight:400;font-size:12.5px;color:#a9b4cc">${marca[2]}</span></span></div>
+    <div class="brand">${logoHtml()||`<div class="logo"><i>${svg(marca[0])}</i><span>${marca[1]}</span></div>`}
       <small>${esc(db.config.empresa)}</small>
       <button class="back" data-act="inicio">${svg('home')}<span>Início · trocar módulo</span></button></div>
     ${menu}
