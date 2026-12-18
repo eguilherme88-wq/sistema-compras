@@ -2577,7 +2577,7 @@ document.addEventListener('fullscreenchange',()=>{const fr=document.getElementBy
   fr.style.height=on?'100%':'';try{fr.contentWindow.__setFS(on);}catch(e){}});
 function vConfig(){
   const c=sstCfg(),lg=logoEmp();
-  return `${vNotif()}${vIntegracao()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
+  return `${vNotif()}${vIntegracao()}${vHomologCfg()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
     <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap"><div class="logoPrev">${lg?`<img src="${esc(lg)}" alt="Logomarca">`:'<span class="small muted">sem logomarca</span>'}</div>
     <div><label class="btn" style="display:inline-block;cursor:pointer">${lg?'Trocar logomarca':'Enviar logomarca'}<input type="file" accept="image/*" data-logo hidden></label>
     ${lg?'<button type="button" class="btn sec" data-act="logoRemover" style="margin-left:6px">Remover</button>':''}</div></div></div><div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
@@ -2673,7 +2673,7 @@ function vGrupos(){
 
 function vFornecedores(){
   const ed=ui.editForn&&db.fornecedores.find(f=>f.id===ui.editForn);const v=k=>esc(ed?ed[k]:'');
-  return `${ehAdmin()||can('config')?vHomologCfg():''}<div class="card" id="formTopo"><h2>${ed?'Editar fornecedor':'Cadastrar fornecedor'}</h2><form data-form="fornecedor" data-id="${ed?ed.id:''}"><div class="grid">
+  return `<div class="card" id="formTopo"><h2>${ed?'Editar fornecedor':'Cadastrar fornecedor'}</h2><form data-form="fornecedor" data-id="${ed?ed.id:''}"><div class="grid">
     <div><label>Razão social *</label><input name="razao" required value="${v('razao')}"></div>
     <div><label>CNPJ</label><input name="cnpj" placeholder="00.000.000/0000-00" value="${v('cnpj')}"></div>
     <div><label>Contato</label><input name="contato" value="${v('contato')}"></div>
