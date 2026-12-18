@@ -1031,15 +1031,18 @@ const caVencido=m=>!!(m.ca&&m.caValidade&&new Date(m.caValidade+'T23:59:59')<new
 const caTxt=m=>m.ca?`CA ${m.ca}${m.caValidade?' (val. '+dataBR(m.caValidade)+')':''}`:'';
 const caHtml=m=>m.ca?`<span class="tag ${caVencido(m)?'t-encerrado':'t-aberto'}" style="text-transform:none">${esc(caTxt(m))}${caVencido(m)?' · vencido':''}</span>`:'';
 // Retrato do material no momento da criação do leilão (preserva CA e descrição para a ata)
-const snap=m=>({codigo:m.codigo||'',nome:m.nome,unidade:m.unidade,espec:m.espec||'',grupoNome:grupo(m.grupo).nome,ca:m.ca||'',caValidade:m.caValidade||'',fabricante:m.fabricante||'',critico:!!m.critico});
+const snap=m=>({codigo:m.codigo||'',nome:m.nome,unidade:m.unidade,espec:m.espec||'',grupoNome:grupo(m.grupo).nome,ca:m.ca||'',caValidade:m.caValidade||'',fabricante:m.fabricante||'',critico:ehCrit(m),tipo:ehServ(m)?'servico':'material'});
 /* ===================== Material crítico e homologação de fornecedores =====================
    Material marcado como crítico só pode ser comprado de fornecedor homologado e dentro da validade.
    A homologação vem do app "Homologação de fornecedores críticos" (pelo CNPJ), lida com a chave de integração;
    sem a integração configurada, vale a homologação informada no cadastro do fornecedor. */
-const matCritico=id=>!!(db.materiais.find(m=>m.id===id)||{}).critico;
+const ehServ=m=>!!m&&m.tipo==='servico';
+const ehCrit=m=>!!m&&!!(db.grupos.find(g=>g.id===m.grupo)||{}).critico;
+const matCritico=id=>ehCrit(db.materiais.find(m=>m.id===id));
+const servTag=m=>ehServ(m)?' <span class="tag t-aberto" style="text-transform:none">serviço</span>':'';
 const itemCritico=x=>!!x&&(matCritico(x.mat)||!!(x.snap&&x.snap.critico));
 const nomeItem=x=>(db.materiais.find(m=>m.id===x.mat)||x.snap||{}).nome||'';
-const critTag=on=>on?' <span class="tag t-encerrado" style="text-transform:none" title="Material crítico: só pode ser comprado de fornecedor homologado">⚠ crítico</span>':'';
+const critTag=on=>on?' <span class="tag t-encerrado" style="text-transform:none" title="Grupo crítico: só pode ser comprado de fornecedor homologado">⚠ crítico</span>':'';
 const itensCriticos=itens=>[...new Set((itens||[]).filter(itemCritico).map(nomeItem))];
 const HOM_ST={homologado:'Homologado',restricao:'Homologado c/ restrição',analise:'Em análise',reprovado:'Reprovado',suspenso:'Suspenso',vencido:'Vencido'};
 const HOM_KEY=KEY+'_homolog';
@@ -1062,10 +1065,10 @@ const homTag=f=>`<span class="tag ${homOk(f)?(homInfo(f).st==='restricao'?'t-fec
 function bloqueioCritico(itens,fs){
   const crit=itensCriticos(itens);if(!crit.length)return '';
   const ruins=(fs||[]).filter(f=>f&&!homOk(f));if(!ruins.length)return '';
-  return `Material crítico (${crit.join(', ')}) só pode ser comprado de fornecedor homologado e dentro da validade. ${ruins.length>1?'Fornecedores':'Fornecedor'} sem homologação válida: ${ruins.map(f=>f.razao+' — '+homTxt(f)).join('; ')}.`;
+  return `Item de grupo crítico (${crit.join(', ')}) só pode ser comprado de fornecedor homologado e dentro da validade. ${ruins.length>1?'Fornecedores':'Fornecedor'} sem homologação válida: ${ruins.map(f=>f.razao+' — '+homTxt(f)).join('; ')}.`;
 }
 const notaCritico=(itens,f)=>{const crit=itensCriticos(itens);if(!crit.length)return '';const b=f?bloqueioCritico(itens,[f]):'';
-  return `<div class="note ${b?'warn':''}" style="margin-top:10px;${b?'border-color:var(--bad)':''}">⚠ <b>Material crítico</b>: ${esc(crit.join(', '))}. Só pode ser comprado de fornecedor <b>homologado</b> e dentro da validade.${b?'<br><b>'+esc(f.razao)+'</b>: '+esc(homTxt(f))+' — a compra fica bloqueada.':''}</div>`;};
+  return `<div class="note ${b?'warn':''}" style="margin-top:10px;${b?'border-color:var(--bad)':''}">⚠ <b>Item crítico</b> (grupo crítico): ${esc(crit.join(', '))}. Só pode ser comprado de fornecedor <b>homologado</b> e dentro da validade.${b?'<br><b>'+esc(f.razao)+'</b>: '+esc(homTxt(f))+' — a compra fica bloqueada.':''}</div>`;};
 async function sincronizarHomolog(silencioso){
   const k=homChave();if(!k||homCarregando)return;const p=k.split(':');
   if(p.length<3||!p[0]||!p[1]||!p[2]){HOM={erro:'chave inválida',erroTs:Date.now()};if(!silencioso)toast('Chave de integração inválida. Copie de novo no app Homologação (Configurações).',true);return;}
@@ -1104,6 +1107,7 @@ const gruposTags=l=>`<span class="gtags">${gruposLeilao(l).map(n=>`<span class="
 // Tamanhos/numeração: definidos no cadastro do material; botinas e calçados recebem 34–46 por padrão
 const RX_CALCADO=/botin|\bbota\b|cal[cç]ad|sapato|t[eê]nis/i;
 function tamanhosDe(m){
+  if(ehServ(m))return [];
   const t=String(m&&m.tamanhos||'').trim();
   if(t){const out=[];t.split(/[,;]+/).map(x=>x.trim()).filter(Boolean).forEach(x=>{const r=x.match(/^(\d+)\s*[-–a]\s*(\d+)$/);
       if(r){let a=+r[1],b=+r[2];if(a>b)[a,b]=[b,a];for(let i=a;i<=b&&out.length<200;i++)out.push(String(i));}else out.push(x);});
@@ -1118,7 +1122,7 @@ function opcoesMatReq(grupos,q){
   const html='<option value="">Selecione…</option>'+db.grupos.filter(g=>grupos.includes(g.id)).map(g=>{
     const ms=db.materiais.filter(m=>m.grupo===g.id&&(!qq||semAcento([m.nome,m.codigo,m.ca?'ca '+m.ca:'',m.fabricante,m.espec].join(' ')).includes(qq)));
     n+=ms.length;if(ms.length)unico=ms[0].id;
-    return ms.length?`<optgroup label="${esc(g.nome)}">${ms.map(m=>`<option value="${m.id}">${esc(m.nome)} (${esc(m.unidade)})${m.ca?' – CA '+esc(m.ca):''}${tamanhosDe(m).length?' – com tamanho':''}${m.critico?' – ⚠ CRÍTICO':''}</option>`).join('')}</optgroup>`:'';}).join('');
+    return ms.length?`<optgroup label="${esc(g.nome)}">${ms.map(m=>`<option value="${m.id}">${esc(m.nome)} (${esc(m.unidade)})${m.ca?' – CA '+esc(m.ca):''}${tamanhosDe(m).length?' – com tamanho':''}${ehServ(m)?' – serviço':''}${ehCrit(m)?' – ⚠ CRÍTICO':''}</option>`).join('')}</optgroup>`:'';}).join('');
   return {html,n,unico:n===1?unico:null};
 }
 function filtrarMatsReq(){
@@ -1445,9 +1449,9 @@ function imprimirReq(r){
     ${r.justificativa?`<tr><td>Justificativa</td><td>${esc(r.justificativa)}</td></tr>`:''}
     ${l?`<tr><td>Leilão</td><td>${esc(l.titulo)} (${l.status})</td></tr>`:''}</tbody></table>
   <h2>Itens</h2><table><thead><tr><th>#</th><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Valor estimado</th><th>Observação</th></tr></thead><tbody>
-    ${r.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td>${k+1}</td><td><b>${esc(m.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}${itemCritico(x)?' <b style="color:#b3261e">— MATERIAL CRÍTICO</b>':''}<br><span style="color:#555">${esc(grupo(m.grupo).nome)}${m.ca?' · '+esc(caTxt(m)):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td>${esc(x.obs||'')}</td></tr>`;}).join('')}
+    ${r.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td>${k+1}</td><td><b>${esc(m.nome)}</b>${x.tam?' — tam. '+esc(x.tam):''}${itemCritico(x)?' <b style="color:#b3261e">— ITEM CRÍTICO</b>':''}<br><span style="color:#555">${esc(grupo(m.grupo).nome)}${m.ca?' · '+esc(caTxt(m)):''}</span></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td>${esc(x.obs||'')}</td></tr>`;}).join('')}
     <tr><td colspan="4" style="text-align:right"><b>Total estimado</b></td><td class="num"><b>${fmt(estimReq(r))}</b></td><td></td></tr></tbody></table>
-  ${itensCriticos(r.itens).length?`<p style="margin:6px 0 0"><b>⚠ Material crítico:</b> ${esc(itensCriticos(r.itens).join(', '))} — só pode ser comprado de fornecedor homologado e dentro da validade.</p>`:''}
+  ${itensCriticos(r.itens).length?`<p style="margin:6px 0 0"><b>⚠ Item crítico (grupo crítico):</b> ${esc(itensCriticos(r.itens).join(', '))} — só pode ser comprado de fornecedor homologado e dentro da validade.</p>`:''}
   <h2>Histórico</h2><table><thead><tr><th>Data/hora</th><th>Ação</th><th>Por</th><th>Observação</th></tr></thead><tbody>${(r.log||[]).map(x=>`<tr><td>${new Date(x.ts).toLocaleString('pt-BR')}</td><td>${esc(x.acao)}</td><td>${esc(x.por)}</td><td>${esc(x.obs)}</td></tr>`).join('')}</tbody></table>
   <div class="sign"><div>${esc(r.solicitante)}<br>Solicitante</div><div>${ap?`Aprovado eletronicamente por ${esc(ap.por)}<br>em ${new Date(ap.ts).toLocaleString('pt-BR')}`:'Aprovação'}</div></div><div class="copyp">${COPY()}</div>`;
   const t=document.title;document.title=('Requisição '+r.numero).replace(/[\\/:*?"<>|]/g,'-');
@@ -1565,6 +1569,7 @@ function render(){
 const ICON={
   leiloes:'<polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/>',
   novo:'<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>',
+  servicos:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   materiais:'<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
   grupos:'<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   fornecedores:'<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
@@ -1748,7 +1753,8 @@ function renderAdmin(){
     ${can('leilao.criar')?it('pequenoValor','Pequeno valor (s/ cotação)',(db.pedidos||[]).filter(p=>ehPV(p)&&pst(p)==='revisao').length||'','tab',ui.tab==='pequenoValor',(db.pedidos||[]).some(p=>ehPV(p)&&pst(p)==='revisao')):''}
     ${can('leilao.criar')?it('compraDireta','Compra direta (contrato)',pedRevisao()?pedRevisao()+' p/ aprovar':'','tab',ui.tab==='compraDireta',pedRevisao()>0):''}
     <div class="sec">Cadastros</div>
-    ${it('materiais','Materiais',db.materiais.length,'tab',ui.tab==='materiais')}
+    ${it('materiais','Materiais',db.materiais.filter(m=>!ehServ(m)).length,'tab',ui.tab==='materiais')}
+    ${it('servicos','Serviços',db.materiais.filter(ehServ).length||'','tab',ui.tab==='servicos')}
     ${it('grupos','Grupos',db.grupos.length,'tab',ui.tab==='grupos')}
     ${it('fornecedores','Fornecedores',db.fornecedores.length,'tab',ui.tab==='fornecedores')}
     <div class="sec">Comunicação</div>
@@ -1767,7 +1773,7 @@ function renderAdmin(){
     <div class="sfoot"><div><span class="dot" style="background:${indArm()[0]}"></span>${NUVEM?indArm()[1]:storageOK?'Dados salvos neste navegador':'Dados só nesta aba (exporte uma cópia)'}</div></div>
   </aside><button class="sideTg" data-act="menuMini" title="${menuMini?'Expandir menu':'Recolher menu'}" aria-label="${menuMini?'Expandir menu':'Recolher menu'}" aria-expanded="${!menuMini}"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="scrim" data-act="menu"></div>`;
   const l=db.leiloes.find(x=>x.id===ui.id);
-  const titulos={cotacao:'Compra com cotação',pequenoValor:'Compra de pequeno valor',compraDireta:'Compra direta (contrato)',calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',grupos:'Grupos de materiais',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
+  const titulos={cotacao:'Compra com cotação',pequenoValor:'Compra de pequeno valor',compraDireta:'Compra direta (contrato)',calendario:'Calendário de compras',funcionarios:'Funcionários',usuarios:'Usuários e acessos',requisicoes:ui.reqFiltro==='enviada'?'Aprovações pendentes':'Requisições de compra',pendentes:'Compras pendentes',materiais:'Materiais',servicos:'Serviços',grupos:'Grupos de materiais e serviços',fornecedores:'Fornecedores',emails:'Convites aos fornecedores',config:'Configurações'};
   let titulo=ui.tab==='fluxo'?'Fluxograma do processo de compras':ui.tab==='workflow'?'Workflow de aprovação':ui.tab==='calendario'?titulos.calendario:ui.tab==='funcionarios'?titulos.funcionarios:ui.tab==='usuarios'?titulos.usuarios:isReq?titulos.requisicoes:(titulos[ui.tab]||'Leilões'),crumb=marca[1];
   if(ui.tab==='leiloes'&&ui.view==='novo'){titulo='Novo leilão';crumb='Leilão Reverso › Leilões';}
   const rq=ui.id&&(isReq||ui.tab==='pendentes')&&db.requisicoes.find(x=>x.id===ui.id);
@@ -1787,6 +1793,7 @@ function renderAdmin(){
   else if(ui.tab==='pequenoValor')body=(ui.view==='ped'&&pedidoPorId(ui.id))?vPedidoDet(pedidoPorId(ui.id)):vPequenoValor();
   else if(ui.tab==='compraDireta')body=(ui.view==='ped'&&pedidoPorId(ui.id))?vPedidoDet(pedidoPorId(ui.id)):vCompraDireta();
   else if(ui.tab==='materiais')body=vMateriais();
+  else if(ui.tab==='servicos')body=vMateriais(true);
   else if(ui.tab==='grupos')body=vGrupos();
   else if(ui.tab==='fornecedores')body=vFornecedores();
   else if(ui.tab==='emails')body=vEmails();
@@ -1959,12 +1966,12 @@ function vCompraDireta(){
   ${f?`${f.contratoObs?`<div class="note" style="margin-top:10px"><b>Contrato:</b> ${esc(f.contratoObs)}</div>`:''}
     <h3 style="margin:16px 0 6px">Itens do pedido</h3>
     <div class="grid" style="grid-template-columns:2.4fr .8fr .8fr 1fr auto;align-items:end;gap:8px">
-      <div><label>Material (${esc(gruposContrato(f).map(g=>g.nome).join(', '))})</label><input data-k="cd_busca" id="cdBusca" placeholder="🔎 Pesquisar material…" style="margin-bottom:6px"><select data-k="cd_mat" id="cdMat"><option value="">Escolha…</option>${mats.map(m=>`<option value="${m.id}" ${m.critico&&!homOk(f)?'disabled':''}>${esc(m.nome)}${m.codigo?' · '+esc(m.codigo):''} (${esc(m.unidade)})${m.critico?' – ⚠ CRÍTICO'+(homOk(f)?'':' (fornecedor não homologado)'):''}</option>`).join('')}</select></div>
+      <div><label>Material (${esc(gruposContrato(f).map(g=>g.nome).join(', '))})</label><input data-k="cd_busca" id="cdBusca" placeholder="🔎 Pesquisar material…" style="margin-bottom:6px"><select data-k="cd_mat" id="cdMat"><option value="">Escolha…</option>${mats.map(m=>`<option value="${m.id}" ${ehCrit(m)&&!homOk(f)?'disabled':''}>${esc(m.nome)}${m.codigo?' · '+esc(m.codigo):''} (${esc(m.unidade)})${ehCrit(m)?' – ⚠ CRÍTICO'+(homOk(f)?'':' (fornecedor não homologado)'):''}</option>`).join('')}</select></div>
       <div><label>Tamanho</label><select data-k="cd_tam" id="cdTam"><option value="">—</option></select></div>
       <div><label>Quantidade</label><input data-k="cd_qtd" type="number" min="0.01" step="any"></div>
       <div><label>Valor unit. (R$)</label><input data-k="cd_val" id="cdVal" type="number" min="0.01" step="0.01"></div>
       <div><button type="button" class="btn" data-act="cdAdd">+ Adicionar</button></div></div>
-    ${!homOk(f)&&db.materiais.some(m=>m.critico)?`<div class="small muted" style="margin-top:6px">⚠ ${esc(f.razao)}: ${esc(homTxt(f))} — materiais críticos não podem ser comprados deste fornecedor.</div>`:''}
+    ${!homOk(f)&&db.materiais.some(ehCrit)?`<div class="small muted" style="margin-top:6px">⚠ ${esc(f.razao)}: ${esc(homTxt(f))} — materiais críticos não podem ser comprados deste fornecedor.</div>`:''}
     <div class="tw" style="margin-top:10px">${d.itens.length?`<table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Valor unitário</th><th class="num">Total</th><th></th></tr></thead><tbody>
       ${d.itens.map((x,i)=>{const m=mat(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${critTag(itemCritico(x))}${tamTag(x)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${fmt(x.valor)}</td><td class="num">${fmt(x.qtd*x.valor)}</td><td class="num"><button type="button" class="btn sm sec" data-act="cdDel" data-i="${i}">Remover</button></td></tr>`;}).join('')}
       <tr><td colspan="3" style="text-align:right"><b>Total do pedido</b></td><td class="num"><b>${fmt(total)}</b></td><td></td></tr></tbody></table>${notaCritico(d.itens,f)}`:'<div class="empty">Adicione os materiais do pedido.</div>'}</div>
@@ -2175,12 +2182,12 @@ function vPequenoValor(){
     ${contratoVigente(f)?`<div class="note" style="margin-top:10px">Este fornecedor tem <b>contrato vigente</b>: você também pode usar <b>Compra direta (contrato)</b>, que não tem limite semanal.</div>`:''}
     <h3 style="margin:16px 0 6px">Itens do pedido</h3>
     <div class="grid" style="grid-template-columns:2.4fr .8fr .8fr 1fr auto;align-items:end;gap:8px">
-      <div><label>Material</label><input data-k="cd_busca" id="cdBusca" placeholder="🔎 Pesquisar material…" style="margin-bottom:6px"><select data-k="cd_mat" id="cdMat"><option value="">Escolha…</option>${mats.map(m=>`<option value="${m.id}" ${m.critico&&!homOk(f)?'disabled':''}>${esc(m.nome)}${m.codigo?' · '+esc(m.codigo):''} (${esc(m.unidade)})${m.critico?' – ⚠ CRÍTICO'+(homOk(f)?'':' (fornecedor não homologado)'):''}</option>`).join('')}</select></div>
+      <div><label>Material</label><input data-k="cd_busca" id="cdBusca" placeholder="🔎 Pesquisar material…" style="margin-bottom:6px"><select data-k="cd_mat" id="cdMat"><option value="">Escolha…</option>${mats.map(m=>`<option value="${m.id}" ${ehCrit(m)&&!homOk(f)?'disabled':''}>${esc(m.nome)}${m.codigo?' · '+esc(m.codigo):''} (${esc(m.unidade)})${ehCrit(m)?' – ⚠ CRÍTICO'+(homOk(f)?'':' (fornecedor não homologado)'):''}</option>`).join('')}</select></div>
       <div><label>Tamanho</label><select data-k="cd_tam" id="cdTam"><option value="">—</option></select></div>
       <div><label>Quantidade</label><input data-k="cd_qtd" type="number" min="0.01" step="any"></div>
       <div><label>Valor unit. (R$)</label><input data-k="cd_val" id="cdVal" type="number" min="0.01" step="0.01"></div>
       <div><button type="button" class="btn" data-act="pvAdd">+ Adicionar</button></div></div>
-    ${!homOk(f)&&db.materiais.some(m=>m.critico)?`<div class="small muted" style="margin-top:6px">⚠ ${esc(f.razao)}: ${esc(homTxt(f))} — materiais críticos não podem ser comprados deste fornecedor.</div>`:''}
+    ${!homOk(f)&&db.materiais.some(ehCrit)?`<div class="small muted" style="margin-top:6px">⚠ ${esc(f.razao)}: ${esc(homTxt(f))} — materiais críticos não podem ser comprados deste fornecedor.</div>`:''}
     <div class="tw" style="margin-top:10px">${d.itens.length?`<table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Valor unitário</th><th class="num">Total</th><th></th></tr></thead><tbody>
       ${d.itens.map((x,i)=>{const m=mat(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${critTag(itemCritico(x))}${tamTag(x)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${fmt(x.valor)}</td><td class="num">${fmt(x.qtd*x.valor)}</td><td class="num"><button type="button" class="btn sm sec" data-act="pvDel" data-i="${i}">Remover</button></td></tr>`;}).join('')}
       <tr><td colspan="3" style="text-align:right"><b>Total do pedido</b></td><td class="num"><b style="color:${over?'var(--bad)':'inherit'}">${fmt(total)}</b></td><td></td></tr></tbody></table>${notaCritico(d.itens,f)}`:'<div class="empty">Adicione os materiais do pedido.</div>'}</div>
@@ -2624,49 +2631,50 @@ function vHistorico(){
     <p class="small muted" style="margin-bottom:0">O último preço registrado é usado como preço teto sugerido ao criar um novo leilão.</p></div>`;
 }
 
-function vMateriais(){
-  const ed=ui.editMat&&db.materiais.find(m=>m.id===ui.editMat);const v=k=>esc(ed?ed[k]||'':'');
-  const eg=ui.editGrupo&&db.grupos.find(g=>g.id===ui.editGrupo);
+function vMateriais(serv){
+  const T=serv?{um:'serviço',Um:'Serviço',uns:'serviços',Uns:'Serviços',art:'o'}:{um:'material',Um:'Material',uns:'materiais',Uns:'Materiais',art:'o'};
+  const doTipo=m=>serv?ehServ(m):!ehServ(m),todos=db.materiais.filter(doTipo);
+  const ed=ui.editMat&&todos.find(m=>m.id===ui.editMat);const v=k=>esc(ed?ed[k]||'':'');
   const gSel=ed?ed.grupo:(ui.filtroGrupo||'');const gObj=db.grupos.find(g=>g.id===gSel);
-  const lista=db.grupos.filter(g=>!ui.filtroGrupo||g.id===ui.filtroGrupo).map(g=>({g,ms:db.materiais.filter(m=>m.grupo===g.id&&(!ui.filtroCrit||m.critico))})).filter(x=>x.ms.length);
-  const nCrit=db.materiais.filter(m=>m.critico).length;
-  return `${vHistorico()}<div class="card" id="formTopo"><h2>${ed?'Editar material':'Cadastrar material'}</h2>
-  <form data-form="material" data-id="${ed?ed.id:''}" data-ca="${gObj&&gObj.ca?1:0}"><div class="grid">
-    <div><label>Grupo *</label><select name="grupo" required><option value="">Selecione o grupo…</option>${db.grupos.map(g=>`<option value="${g.id}" data-ca="${g.ca?1:0}" ${g.id===gSel?'selected':''}>${esc(g.nome)}${g.ca?' (exige CA)':''}</option>`).join('')}</select></div>
-    <div><label>Código</label><input name="codigo" placeholder="MAT-005" value="${v('codigo')}"></div>
-    <div><label>Descrição *</label><input name="nome" required placeholder="Ex.: Bloco cerâmico 9x19x29" value="${v('nome')}"></div>
-    <div><label>Unidade *</label><input name="unidade" required placeholder="saco, m³, par, unidade" value="${v('unidade')}"></div>
-    <div><label>Tamanhos / numeração (opcional)</label><input name="tamanhos" value="${v('tamanhos')}" placeholder="Ex.: 34-46 ou P, M, G, GG" title="Separe por vírgula; use 34-46 para uma faixa. Botinas e calçados já usam 34 a 46 se ficar em branco."></div>
+  const lista=db.grupos.filter(g=>!ui.filtroGrupo||g.id===ui.filtroGrupo).map(g=>({g,ms:todos.filter(m=>m.grupo===g.id&&(!ui.filtroCrit||ehCrit(m)))})).filter(x=>x.ms.length);
+  const nCrit=todos.filter(ehCrit).length;
+  return `${vHistorico()}<div class="card" id="formTopo"><h2>${ed?'Editar '+T.um:'Cadastrar '+T.um}</h2>
+  <form data-form="material" data-tipo="${serv?'servico':'material'}" data-id="${ed?ed.id:''}" data-ca="${!serv&&gObj&&gObj.ca?1:0}"><div class="grid">
+    <div><label>Grupo *</label><select name="grupo" required><option value="">Selecione o grupo…</option>${db.grupos.map(g=>`<option value="${g.id}" data-ca="${!serv&&g.ca?1:0}" ${g.id===gSel?'selected':''}>${esc(g.nome)}${!serv&&g.ca?' (exige CA)':''}${g.critico?' (crítico)':''}</option>`).join('')}</select></div>
+    <div><label>Código</label><input name="codigo" placeholder="${serv?'SRV-001':'MAT-005'}" value="${v('codigo')}"></div>
+    <div><label>Descrição *</label><input name="nome" required placeholder="${serv?'Ex.: Manutenção preventiva de bomba':'Ex.: Bloco cerâmico 9x19x29'}" value="${v('nome')}"></div>
+    <div><label>Unidade *</label><input name="unidade" required placeholder="${serv?'serviço, hora, mês, m², diária':'saco, m³, par, unidade'}" value="${v('unidade')}"></div>
+    ${serv?'':`<div><label>Tamanhos / numeração (opcional)</label><input name="tamanhos" value="${v('tamanhos')}" placeholder="Ex.: 34-46 ou P, M, G, GG" title="Separe por vírgula; use 34-46 para uma faixa. Botinas e calçados já usam 34 a 46 se ficar em branco."></div>
     <div class="ca-only"><label>Nº do CA (Certificado de Aprovação) *</label><input name="ca" inputmode="numeric" placeholder="Ex.: 12345" value="${v('ca')}"></div>
     <div class="ca-only"><label>Validade do CA</label><input name="caValidade" type="date" value="${v('caValidade')}"></div>
-    <div class="ca-only"><label>Fabricante / marca de referência</label><input name="fabricante" value="${v('fabricante')}"></div>
-    <div class="full"><label>Especificação técnica</label><textarea name="espec" rows="2" placeholder="Normas, tamanho, cor, condições de entrega…">${v('espec')}</textarea></div>
-    <div class="full" style="padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)"><label style="display:flex;gap:8px;align-items:center;margin:0;color:var(--ink);font-size:14.5px"><input type="checkbox" name="critico" ${ed&&ed.critico?'checked':''}> <b>⚠ Material crítico</b></label>
-      <div class="small muted" style="margin:4px 0 0 26px">Só pode ser comprado de fornecedor <b>homologado</b> e dentro da validade. Na requisição, o item aparece marcado como crítico.</div></div></div>
-    <div class="ca-only note small" style="margin-top:10px">EPI só pode ser vendido com CA válido emitido pelo Ministério do Trabalho e Emprego (NR-6). Confira o número e a validade na consulta oficial de CA.</div>
-    <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar material'}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
-  <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="sp" style="margin:0">Materiais cadastrados (${db.materiais.length})${nCrit?` <span class="small muted" style="font-weight:400">· ${nCrit} crítico(s)</span>`:''}</h2>
+    <div class="ca-only"><label>Fabricante / marca de referência</label><input name="fabricante" value="${v('fabricante')}"></div>`}
+    <div class="full"><label>${serv?'Escopo / especificação do serviço':'Especificação técnica'}</label><textarea name="espec" rows="2" placeholder="${serv?'O que está incluído, normas, prazos, local de execução…':'Normas, tamanho, cor, condições de entrega…'}">${v('espec')}</textarea></div></div>
+    <p class="small muted" style="margin:8px 0 0">⚠ A criticidade vem do <b>grupo</b>: ${T.uns} de grupo marcado como <b>crítico</b> só podem ser comprados de fornecedor homologado. Marque em <b>Grupos</b>.</p>
+    ${serv?'':'<div class="ca-only note small" style="margin-top:10px">EPI só pode ser vendido com CA válido emitido pelo Ministério do Trabalho e Emprego (NR-6). Confira o número e a validade na consulta oficial de CA.</div>'}
+    <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar '+T.um}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="sp" style="margin:0">${T.Uns} cadastrados (${todos.length})${nCrit?` <span class="small muted" style="font-weight:400">· ${nCrit} crítico(s)</span>`:''}</h2>
     <label class="gchip" style="margin:0"><input type="checkbox" id="filtroCrit" ${ui.filtroCrit?'checked':''}> Só críticos</label>
     <select id="filtroGrupo" style="max-width:300px"><option value="">Todos os grupos</option>${db.grupos.map(g=>`<option value="${g.id}" ${ui.filtroGrupo===g.id?'selected':''}>${esc(g.nome)}</option>`).join('')}</select></div>
-  ${lista.length?`<div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Unidade</th><th>CA / Fabricante</th><th class="num">Último preço</th><th>Especificação</th><th></th></tr></thead><tbody>
-    ${lista.map(({g,ms})=>`<tr class="grp"><td colspan="7">${esc(g.nome)} <span class="muted" style="font-weight:400">· ${ms.length} item(ns)${g.ca?' · exige CA':''}</span></td></tr>`+ms.map(m=>`<tr style="${ed&&ed.id===m.id?'background:var(--hl)':''}"><td>${esc(m.codigo)}</td><td><b>${esc(m.nome)}</b>${critTag(m.critico)}${tamanhosDe(m).length?`<div class="small muted">Tamanhos: ${esc(tamanhosDe(m).length>6?tamanhosDe(m)[0]+' a '+tamanhosDe(m).slice(-1)[0]:tamanhosDe(m).join(', '))}${m.tamanhos?'':' (padrão calçado)'}</div>`:''}</td><td>${esc(m.unidade)}</td>
-      <td>${grupo(m.grupo).ca?(m.ca?caHtml(m):'<span class="tag t-encerrado">sem CA</span>'):'<span class="muted">—</span>'}${m.fabricante?`<div class="small muted">${esc(m.fabricante)}</div>`:''}</td>
+  ${lista.length?`<div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Unidade</th>${serv?'':'<th>CA / Fabricante</th>'}<th class="num">Último preço</th><th>${serv?'Escopo':'Especificação'}</th><th></th></tr></thead><tbody>
+    ${lista.map(({g,ms})=>`<tr class="grp"><td colspan="${serv?6:7}">${esc(g.nome)}${critTag(g.critico)} <span class="muted" style="font-weight:400">· ${ms.length} item(ns)${!serv&&g.ca?' · exige CA':''}</span></td></tr>`+ms.map(m=>`<tr style="${ed&&ed.id===m.id?'background:var(--hl)':''}"><td>${esc(m.codigo)}</td><td><b>${esc(m.nome)}</b>${critTag(ehCrit(m))}${tamanhosDe(m).length?`<div class="small muted">Tamanhos: ${esc(tamanhosDe(m).length>6?tamanhosDe(m)[0]+' a '+tamanhosDe(m).slice(-1)[0]:tamanhosDe(m).join(', '))}${m.tamanhos?'':' (padrão calçado)'}</div>`:''}</td><td>${esc(m.unidade)}</td>
+      ${serv?'':`<td>${grupo(m.grupo).ca?(m.ca?caHtml(m):'<span class="tag t-encerrado">sem CA</span>'):'<span class="muted">—</span>'}${m.fabricante?`<div class="small muted">${esc(m.fabricante)}</div>`:''}</td>`}
       <td class="num">${(()=>{const u=ultimoPreco(m.id);return u?`<b>${fmt(u.valor)}</b><div class="small muted">${dataCurta(u.ts)} · ${historico(m.id).length} reg.</div>`:'<span class="muted small">sem histórico</span>';})()}</td>
       <td class="muted small">${esc(m.espec)}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm sec" data-act="hist" data-id="${m.id}">Histórico</button><button class="btn sm" data-act="editMat" data-id="${m.id}">Editar</button><button class="btn sm sec" data-act="delMat" data-id="${m.id}">Excluir</button></div></td></tr>`).join('')).join('')}
-    </tbody></table></div>`:'<div class="empty">Nenhum material neste filtro.</div>'}</div>
+    </tbody></table></div>`:`<div class="empty">Nenhum ${T.um} neste filtro.</div>`}</div>
 `;
 }
 
 function vGrupos(){
   const eg=ui.editGrupo&&db.grupos.find(g=>g.id===ui.editGrupo);
-  return `<div class="card" id="grupos"><h2>${eg?'Editar grupo':'Grupos de materiais'}</h2>
-    <p class="small muted" style="margin-top:0">Todo material pertence a um grupo. Grupos marcados com “Exige CA” pedem o Certificado de Aprovação no cadastro (EPIs).</p>
+  return `<div class="card" id="grupos"><h2>${eg?'Editar grupo':'Grupos de materiais e serviços'}</h2>
+    <p class="small muted" style="margin-top:0">Todo material ou serviço pertence a um grupo. Grupos marcados com “Exige CA” pedem o Certificado de Aprovação no cadastro (EPIs). Os itens de grupo <b>crítico</b> só podem ser comprados de fornecedor <b>homologado</b> e dentro da validade, e aparecem marcados na requisição.</p>
     <form data-form="grupo" data-id="${eg?eg.id:''}" class="row" style="margin-bottom:12px">
       <input name="nome" required placeholder="Nome do grupo (ex.: Pintura, Madeiras, EPI)" style="max-width:360px" value="${esc(eg?eg.nome:'')}">
       <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:400;font-size:14px"><input type="checkbox" name="ca" ${eg&&eg.ca?'checked':''}> Exige CA (grupo de EPI)</label>
+      <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:400;font-size:14px" title="Materiais e serviços deste grupo só podem ser comprados de fornecedor homologado e dentro da validade"><input type="checkbox" name="critico" ${eg&&eg.critico?'checked':''}> ⚠ Grupo crítico (exige fornecedor homologado)</label>
       <button class="btn">${eg?'Salvar grupo':'Adicionar grupo'}</button>${eg?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</form>
-    <div class="tw"><table><thead><tr><th>Grupo</th><th>Exige CA</th><th class="num">Materiais</th><th></th></tr></thead><tbody>
-    ${db.grupos.map(g=>`<tr style="${eg&&eg.id===g.id?'background:var(--hl)':''}"><td><b>${esc(g.nome)}</b></td><td>${g.ca?'<span class="tag t-aberto">sim</span>':'<span class="muted">não</span>'}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id).length}</td>
+    <div class="tw"><table><thead><tr><th>Grupo</th><th>Exige CA</th><th>Crítico</th><th class="num">Materiais</th><th class="num">Serviços</th><th></th></tr></thead><tbody>
+    ${db.grupos.map(g=>`<tr style="${eg&&eg.id===g.id?'background:var(--hl)':''}"><td><b>${esc(g.nome)}</b></td><td>${g.ca?'<span class="tag t-aberto">sim</span>':'<span class="muted">não</span>'}</td><td>${g.critico?'<span class="tag t-encerrado" style="text-transform:none">⚠ crítico</span>':'<span class="muted">não</span>'}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&!ehServ(m)).length}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&ehServ(m)).length}</td>
       <td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm sec" data-act="editGrupo" data-id="${g.id}">Editar</button><button class="btn sm sec" data-act="delGrupo" data-id="${g.id}">Excluir</button></div></td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
@@ -2770,7 +2778,7 @@ function vReqForm(){
   ${calAtivo()&&(d.grupos||[]).some(gid=>!catLiberada(gid))?`<div class="note warn" style="margin-top:8px">⚠️ ${(d.grupos||[]).filter(gid=>!catLiberada(gid)).map(gid=>`<b>${esc(grupo(gid).nome)}</b> (liberada na ${quandoCat(gid)})`).join(', ')} ${(d.grupos||[]).filter(gid=>!catLiberada(gid)).length>1?'estão':'está'} fora do calendário desta semana: para enviar agora, a prioridade precisa ser <b>Emergencial</b>.</div>`:''}
   <h3>Itens solicitados</h3>
   ${d.itens.length?`<div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Estimado</th><th>Observação</th><th></th></tr></thead><tbody>
-    ${d.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${critTag(m.critico)}${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'<span class="muted small">sem histórico</span>'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td><td class="num"><button type="button" class="btn sm sec" data-act="reqDelItem" data-i="${k}">Remover</button></td></tr>`;}).join('')}
+    ${d.itens.map((x,k)=>{const m=mat(x.mat),u=ultimoPreco(x.mat);return `<tr><td><b>${esc(m.nome)}</b>${servTag(m)}${critTag(ehCrit(m))}${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'<span class="muted small">sem histórico</span>'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td><td class="num"><button type="button" class="btn sm sec" data-act="reqDelItem" data-i="${k}">Remover</button></td></tr>`;}).join('')}
     <tr><td colspan="3" style="text-align:right"><b>Total estimado</b></td><td class="num"><b>${fmt(total)}</b></td><td colspan="2"></td></tr></tbody></table></div>${notaCritico(d.itens)}`:'<div class="empty" style="padding:10px">Nenhum item adicionado.</div>'}
   ${(d.grupos||[]).length?(()=>{const o=opcoesMatReq(d.grupos,d.busca||'');return `<div class="grid" style="grid-template-columns:minmax(240px,2.2fr) minmax(100px,.6fr) minmax(100px,.6fr) minmax(150px,1.2fr) auto;align-items:end;margin-top:10px;background:var(--soft);padding:12px;border-radius:8px">
     <div class="full"><label>🔎 Pesquisar material</label><input type="search" data-k="rq_busca" value="${esc(d.busca||'')}" placeholder="Digite parte do nome, código ou CA (ex.: botina, luva, CA 654)" autocomplete="off"></div>
@@ -2805,7 +2813,7 @@ function vReqDet(r){
   <div class="card"><h2>Itens</h2><div class="tw"><table><thead><tr><th>Material</th><th class="num">Quantidade</th><th class="num">Último preço</th><th class="num">Estimado</th><th>Observação</th>${enc?'<th>Vencedor</th><th class="num">Valor unit.</th><th class="num">Total</th>':''}</tr></thead><tbody>
     ${r.itens.map(x=>{const m=mat(x.mat),u=ultimoPreco(x.mat);let res='';
       if(enc){const i=l.itens.findIndex(it=>it.mat===x.mat),b=i>=0?ranking(l,i,r0)[0]:null;res=b?`<td class="lead">${esc(forn(b.forn).razao)}</td><td class="num">${fmt(b.valor)}</td><td class="num">${fmt(b.valor*x.qtd)}</td>`:'<td class="lose">sem lance</td><td></td><td></td>';}
-      return `<tr><td><b>${esc(m.nome)}</b>${critTag(itemCritico(x))}${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td>${res}</tr>`;}).join('')}
+      return `<tr><td><b>${esc(m.nome)}</b>${servTag(m)}${critTag(itemCritico(x))}${tamTag(x)} ${caHtml(m)}<div class="small muted">${esc(grupo(m.grupo).nome)}</div></td><td class="num">${fmtN(x.qtd)} ${esc(m.unidade)}</td><td class="num">${u?fmt(u.valor):'—'}</td><td class="num">${u?fmt(u.valor*x.qtd):'—'}</td><td class="small">${esc(x.obs||'')}</td>${res}</tr>`;}).join('')}
   </tbody></table></div>${notaCritico(r.itens)}</div>
   <div class="card"><h2>Histórico</h2><ul class="tl">${(r.log||[]).slice().reverse().map(x=>`<li><b>${esc(x.acao)}</b>${x.por?' · '+esc(x.por):''} <span class="muted small">${new Date(x.ts).toLocaleString('pt-BR')}</span>${x.obs?`<div class="small muted">${esc(x.obs)}</div>`:''}</li>`).join('')}</ul></div>`;
 }
@@ -2837,11 +2845,11 @@ function vNovo(){
   <tr class="semgrupo" style="${pf?'display:none':''}"><td colspan="6" class="empty">Selecione ao menos um grupo acima para ver os materiais.</td></tr>
   ${db.grupos.map(g=>{const ms=db.materiais.filter(m=>m.grupo===g.id);if(!ms.length)return '';
     const vis=pf&&pf.grupos.includes(g.id)?'':'display:none';
-    return `<tr class="grp" data-gr="${g.id}" style="${vis}"><td><input type="checkbox" class="grpchk" data-g="${g.id}" title="Selecionar o grupo todo"></td><td colspan="5">${esc(g.nome)} <span class="muted" style="font-weight:400">(${ms.length})</span></td></tr>`+ms.map(m=>`<tr data-gr="${g.id}" style="${vis}"><td><input type="checkbox" name="sel_${m.id}" data-g="${g.id}" ${pf&&pf.itens[m.id]?'checked':''}></td><td><b>${esc(m.nome)}</b>${critTag(m.critico)} ${caHtml(m)}<div class="small muted">${esc(m.codigo)}${m.fabricante?' · '+esc(m.fabricante):''}</div>${pf&&pf.itens[m.id]&&gradeTxt(pf.itens[m.id])?`<div class="small" style="color:var(--ok)"><b>${esc(gradeTxt(pf.itens[m.id]))}</b></div>`:''}</td><td>${esc(m.unidade)}</td>
+    return `<tr class="grp" data-gr="${g.id}" style="${vis}"><td><input type="checkbox" class="grpchk" data-g="${g.id}" title="Selecionar o grupo todo"></td><td colspan="5">${esc(g.nome)} <span class="muted" style="font-weight:400">(${ms.length})</span></td></tr>`+ms.map(m=>`<tr data-gr="${g.id}" style="${vis}"><td><input type="checkbox" name="sel_${m.id}" data-g="${g.id}" ${pf&&pf.itens[m.id]?'checked':''}></td><td><b>${esc(m.nome)}</b>${critTag(ehCrit(m))} ${caHtml(m)}<div class="small muted">${esc(m.codigo)}${m.fabricante?' · '+esc(m.fabricante):''}</div>${pf&&pf.itens[m.id]&&gradeTxt(pf.itens[m.id])?`<div class="small" style="color:var(--ok)"><b>${esc(gradeTxt(pf.itens[m.id]))}</b></div>`:''}</td><td>${esc(m.unidade)}</td>
     <td><input name="qtd_${m.id}" type="number" min="0" step="any" value="${pf&&pf.itens[m.id]?pf.itens[m.id].qtd:100}" style="max-width:120px"></td><td>${(()=>{const u=ultimoPreco(m.id);return `<input name="teto_${m.id}" type="number" min="0" step="0.01" placeholder="R$" style="max-width:150px" value="${u?u.valor.toFixed(2):''}">${u?`<div class="teto-hint">último preço: ${fmt(u.valor)} em ${dataCurta(u.ts)}</div>`:'<div class="teto-hint">sem histórico</div>'}`;})()}</td><td><input name="prazo_${m.id}" type="number" min="1" placeholder="padrão" value="${pf&&pf.itens[m.id]&&pf.itens[m.id].prazo?pf.itens[m.id].prazo:''}" style="max-width:100px" title="Deixe em branco para usar o prazo padrão"></td></tr>`).join('');}).join('')}
   </tbody></table></div>
   <h3>Fornecedores convidados</h3>
-  ${db.materiais.some(m=>m.critico)?'<p class="small muted" style="margin-top:0">⚠ Se houver <b>material crítico</b> entre os itens, só fornecedores <b>homologados</b> e dentro da validade podem ser convidados.</p>':''}
+  ${db.materiais.some(ehCrit)?'<p class="small muted" style="margin-top:0">⚠ Se houver <b>material crítico</b> entre os itens, só fornecedores <b>homologados</b> e dentro da validade podem ser convidados.</p>':''}
   ${db.fornecedores.map(f=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;color:var(--ink);font-size:14px;margin:6px 0"><input type="checkbox" name="f_${f.id}" checked> ${esc(f.razao)} <span class="muted small">${esc(f.email)}</span> ${homTag(f)}</label>`).join('')}
   <div class="row" style="margin-top:16px"><button class="btn sec" name="acao" value="rascunho">Salvar rascunho</button><button class="btn" name="acao" value="publicar">Publicar e enviar convites</button></div>
   </form></div>`;
@@ -3384,13 +3392,14 @@ document.addEventListener('submit',e=>{
   else if(t==='preco'){const v=Math.round(parseFloat(g('valor'))*100)/100;if(!(v>0))return toast('Informe um valor válido.',true);
     const ts=new Date((g('data')||new Date().toISOString().slice(0,10))+'T12:00').getTime();
     db.precos.push({id:uid(),mat:form.dataset.mat,valor:v,ts,forn:g('forn'),origem:g('obs'),origemTipo:'manual'});save();toast('Preço registrado no histórico.');}
-  else if(t==='grupo'){const o={nome:g('nome'),ca:!!fd.get('ca')};const x=db.grupos.find(y=>y.id===form.dataset.id);
+  else if(t==='grupo'){const o={nome:g('nome'),ca:!!fd.get('ca'),critico:!!fd.get('critico')};const x=db.grupos.find(y=>y.id===form.dataset.id);
     if(x){Object.assign(x,o);ui.editGrupo=null;toast('Grupo atualizado.');}else{db.grupos.push({id:'g-'+uid(),...o});toast('Grupo criado.');}save();}
   else if(t==='material'){const gr=db.grupos.find(y=>y.id===g('grupo'));if(!gr)return toast('Selecione o grupo do material.',true);
-    if(gr.ca&&!g('ca'))return toast('Informe o número do CA: o grupo “'+gr.nome+'” exige Certificado de Aprovação.',true);
-    const o={tamanhos:g('tamanhos'),grupo:gr.id,codigo:g('codigo'),nome:g('nome'),unidade:g('unidade'),espec:g('espec'),critico:!!fd.get('critico'),ca:gr.ca?g('ca'):'',caValidade:gr.ca?g('caValidade'):'',fabricante:gr.ca?g('fabricante'):''};
-    if(gr.ca&&o.caValidade&&caVencido(o))toast('Atenção: o CA informado está vencido.',true);const x=db.materiais.find(m=>m.id===form.dataset.id);
-    if(x){Object.assign(x,o);ui.editMat=null;toast('Material atualizado.');}else{db.materiais.push({id:uid(),...o});toast('Material cadastrado.');}save();}
+    if(gr.ca&&form.dataset.tipo!=='servico'&&!g('ca'))return toast('Informe o número do CA: o grupo “'+gr.nome+'” exige Certificado de Aprovação.',true);
+    const sv=form.dataset.tipo==='servico',ca=gr.ca&&!sv;
+    const o={tipo:sv?'servico':'material',tamanhos:sv?'':g('tamanhos'),grupo:gr.id,codigo:g('codigo'),nome:g('nome'),unidade:g('unidade'),espec:g('espec'),ca:ca?g('ca'):'',caValidade:ca?g('caValidade'):'',fabricante:ca?g('fabricante'):''};
+    if(ca&&o.caValidade&&caVencido(o))toast('Atenção: o CA informado está vencido.',true);const x=db.materiais.find(m=>m.id===form.dataset.id);
+    if(x){Object.assign(x,o);delete x.critico;ui.editMat=null;toast(sv?'Serviço atualizado.':'Material atualizado.');}else{db.materiais.push({id:uid(),...o});toast(sv?'Serviço cadastrado.':'Material cadastrado.');}save();}
   else if(t==='fornecedor'){const ct=!!fd.get('contrato');if(ct&&!g('contratoVal'))return toast('Informe a validade do contrato.',true);
     const o={razao:g('razao'),cnpj:g('cnpj'),contato:g('contato'),email:g('email'),whats:g('whats'),categorias:db.grupos.filter(x=>fd.get('fc_'+x.id)).map(x=>x.id),contrato:ct,contratoNum:ct?g('contratoNum'):'',contratoVal:ct?g('contratoVal'):'',contratoPrazo:ct?parseInt(g('contratoPrazo'))||null:null,contratoObs:ct?g('contratoObs'):'',contratoGrupos:ct?db.grupos.filter(x=>fd.get('cg_'+x.id)).map(x=>x.id):[]};const x=db.fornecedores.find(f=>f.id===form.dataset.id);
     if(fd.has('homStatus')){o.homStatus=g('homStatus');o.homValidade=o.homStatus?g('homValidade'):'';}

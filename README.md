@@ -71,6 +71,7 @@ publicar `firestore.rules`, adicionar a entrada em `EMPRESAS` e copiar a pasta `
 
 ## Material crítico e homologação de fornecedores
 
-- Em **Materiais**, marque **⚠ Material crítico**. O item aparece com o selo *crítico* na requisição (tela, aprovação e PDF), na lista de compras pendentes e em todas as telas de compra.
-- Material crítico só pode ser comprado de fornecedor **homologado** (ou homologado com restrição) **dentro da validade**. O bloqueio vale para leilão (publicação), cotação (escolha e aprovação), pequeno valor, pedido direto por contrato e compra direta.
+- Em **Grupos**, marque **⚠ Grupo crítico**: todos os materiais e serviços do grupo passam a ser críticos. O item aparece com o selo *crítico* na requisição (tela, aprovação e PDF), na lista de compras pendentes e em todas as telas de compra.
+- **Serviços**: cadastro próprio (menu *Serviços*), com grupo, código, descrição, unidade e escopo. Entram nas requisições, leilões, cotações e pedidos como os materiais.
+- Item de grupo crítico só pode ser comprado de fornecedor **homologado** (ou homologado com restrição) **dentro da validade**. O bloqueio vale para leilão (publicação), cotação (escolha e aprovação), pequeno valor, pedido direto por contrato e compra direta.
 - **De onde vem a homologação**: com a integração ligada, do app *Homologação de fornecedores críticos*, pelo CNPJ. No app Homologação, gere a chave em *Configurações › Integração com o Sistema de Compras* e cole no Compras em *Configurações › Integração com a Homologação*. A lista é relida a cada 10 minutos ou pelo botão *Sincronizar agora*. Sem a integração, vale a situação e a validade informadas no cadastro de cada fornecedor.
