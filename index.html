@@ -1059,8 +1059,9 @@ function homInfo(f){
 const homOk=f=>{const h=homInfo(f);return ['homologado','restricao'].includes(h.st)&&(!h.validade||h.validade>=hojeISO());};
 function homTxt(f){const h=homInfo(f);
   if(['homologado','restricao'].includes(h.st))return (h.validade&&h.validade<hojeISO()?'Homologação vencida em ':HOM_ST[h.st]+(h.validade?' até ':''))+(h.validade?dataBR(h.validade):'');
+  if(h.st==='naoenc'&&f.homEnviado)return 'Enviado para homologação em '+new Date(f.homEnviado.ts).toLocaleDateString('pt-BR');
   return ({semcnpj:'Sem CNPJ no cadastro',semdados:'Homologação não sincronizada',naoenc:'Não consta na Homologação','':'Não homologado'})[h.st]||HOM_ST[h.st]||h.st;}
-const homTag=f=>`<span class="tag ${homOk(f)?(homInfo(f).st==='restricao'?'t-fechado':'t-ativo'):'t-encerrado'}" style="text-transform:none">${homOk(f)?'✔ ':''}${esc(homTxt(f))}</span>`;
+const homTag=f=>`<span class="tag ${homOk(f)?(homInfo(f).st==='restricao'?'t-fechado':'t-ativo'):(homInfo(f).st==='analise'||(homInfo(f).st==='naoenc'&&f.homEnviado)?'t-fechado':'t-encerrado')}" style="text-transform:none">${homOk(f)?'✔ ':''}${esc(homTxt(f))}</span>`;
 // Mensagem de bloqueio quando há material crítico e algum fornecedor sem homologação válida ('' = pode comprar)
 function bloqueioCritico(itens,fs){
   const crit=itensCriticos(itens);if(!crit.length)return '';
@@ -1084,6 +1085,20 @@ async function sincronizarHomolog(silencioso){
   finally{homCarregando=false;
     // em segundo plano, só redesenha se mudou algo e ninguém está digitando num formulário
     if(!silencioso||(JSON.stringify(HOM&&HOM.lista)!==antes&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('form'))))render();}
+}
+// Fornecedor que fornece grupo crítico e não consta na Homologação: envia os dados para abrir a homologação lá
+const gruposCritForn=f=>(f&&f.categorias||[]).map(id=>db.grupos.find(g=>g.id===id)).filter(g=>g&&g.critico);
+const precisaHomolog=f=>!!homChave()&&gruposCritForn(f).length>0&&!(homSinc()&&HOM.lista.some(x=>x.cnpj===soDig(f.cnpj)));
+async function enviarParaHomolog(f,silencioso){
+  const k=homChave(),p=k.split(':');if(p.length<3)return false;
+  if(soDig(f.cnpj).length!==14){if(!silencioso)toast(`Informe o CNPJ de ${f.razao} para enviar à Homologação.`,true);return false;}
+  const [pid,key]=p,seg=p.slice(2).join(':'),x={razao:f.razao,cnpj:soDig(f.cnpj),contato:f.contato||'',email:f.email||'',tel:f.whats||'',grupos:gruposCritForn(f).map(g=>g.nome),por:usuarioComprador()||''};
+  try{const r=await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(pid)}/databases/(default)/documents/integracaoCompras/${encodeURIComponent(seg)}/solicitacoes?key=${encodeURIComponent(key)}`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:{json:{stringValue:JSON.stringify(x)},ts:{timestampValue:new Date().toISOString()},origem:{stringValue:'compras'}}})});
+    if(!r.ok)throw new Error(r.status===403?'acesso negado — confira a chave e as regras do Firestore do app Homologação':r.status===404?'chave não encontrada':'HTTP '+r.status);
+    const fo=db.fornecedores.find(y=>y.id===f.id);if(fo){fo.homEnviado={ts:Date.now(),por:usuarioComprador()||''};save();}
+    toast(`${f.razao} enviado para a Homologação (grupo crítico: ${x.grupos.join(', ')}). O status aparece aqui assim que a ficha for aberta lá.`);render();return true;
+  }catch(e){toast('Não foi possível enviar para a Homologação: '+(e.message||e),true);return false;}
 }
 function homAuto(){if(homChave()&&!homCarregando&&usuarioAtual()&&(!homSinc()||Date.now()-(HOM.ts||0)>10*60000)&&Date.now()-((HOM&&HOM.erroTs)||0)>5*60000)sincronizarHomolog(true);}
 function vHomologCfg(){
@@ -1327,7 +1342,7 @@ function usuarioAtual(mod){const id=sessao[mod||ui.mod];
 function temModulo(u,mod){return !!u&&(u.perfil==='admin'||!!(u.modulos||{})[mod]);}
 const mtz=()=>{if(!db.matriz)db.matriz=matrizPadrao();PERMS.forEach(p=>['master','usuario'].forEach(pf=>{db.matriz[pf]=db.matriz[pf]||{};if(!(p[1] in db.matriz[pf]))db.matriz[pf][p[1]]=matrizPadrao()[pf][p[1]];}));return db.matriz;};
 function can(perm){const u=usuarioAtual();if(!u)return false;if(u.perfil==='admin')return true;return !!(mtz()[u.perfil]||{})[perm];}
-const PERM_ACT={homSync:'cad.editar',integGerar:'config',integCopiar:'config',cotNova:'leilao.criar',cotDaReq:'leilao.criar',ctAdd:'leilao.criar',cotEncerrar:'leilao.criar',cotReabrir:'leilao.criar',cotCancelar:'leilao.criar',cotAprovar:'leilao.criar',cotReenviar:'leilao.criar',pedidoPV:'leilao.criar',pvAdd:'leilao.criar',pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
+const PERM_ACT={homSync:'cad.editar',homEnviar:'cad.editar',integGerar:'config',integCopiar:'config',cotNova:'leilao.criar',cotDaReq:'leilao.criar',ctAdd:'leilao.criar',cotEncerrar:'leilao.criar',cotReabrir:'leilao.criar',cotCancelar:'leilao.criar',cotAprovar:'leilao.criar',cotReenviar:'leilao.criar',pedidoPV:'leilao.criar',pvAdd:'leilao.criar',pedAprovar:'leilao.criar',pedDevolver:'leilao.criar',pedCancelar:'leilao.criar',pedidoDireto:'leilao.criar',pedEnviado:'leilao.criar',pedReenviar:'leilao.criar',cdAdd:'leilao.criar',notifTeste:'config',novaReq:'req.criar',editReq:'req.criar',reqEnviar:'req.criar',reqExcluir:'req.criar',reqReabrir:'req.criar',
   reqLeilao:'leilao.criar',reqLeilaoSel:'leilao.criar',novoMenu:'leilao.criar',novo:'leilao.criar',publicar:'leilao.criar',demo:'leilao.criar',excluirLeilao:'leilao.criar',
   encerrar:'leilao.encerrar',fecharRodada:'leilao.encerrar',editMat:'cad.editar',delMat:'cad.editar',editGrupo:'cad.editar',delGrupo:'cad.editar',editForn:'cad.editar',delForn:'cad.editar',delPreco:'cad.editar',
   export:'config',import:'config',reset:'config',funcToggle:'funcionarios',funcSync:'funcionarios',funcArquivo:'funcionarios',funcLote:'funcionarios',editUser:'usuarios',toggleUser:'usuarios',novoUser:'usuarios'};
@@ -2698,13 +2713,13 @@ function vFornecedores(){
         <div style="grid-column:1/-1"><label>Categorias cobertas pelo contrato (nenhuma marcada = todas)</label><div class="row" style="padding-top:4px">${db.grupos.map(g=>`<label class="gchip" style="margin:0"><input type="checkbox" name="cg_${g.id}" ${ed&&(ed.contratoGrupos||[]).includes(g.id)?'checked':''}> ${esc(g.nome)}</label>`).join('')}</div></div>
         <div style="grid-column:1/-1"><label>Observações do contrato (preços, reajuste, condições)</label><input name="contratoObs" value="${v('contratoObs')}"></div></div></div>
     <div style="margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft)"><b>Homologação</b> <span class="small muted">(exigida para comprar material crítico)</span>
-      ${homChave()?`<div style="margin-top:6px">${ed?homTag(ed):'<span class="small muted">Será consultada na Homologação pelo CNPJ.</span>'} <span class="small muted">Vem do app Homologação de fornecedores, pelo CNPJ.</span></div>`
+      ${homChave()?`<div style="margin-top:6px">${ed?homTag(ed):'<span class="small muted">Será consultada na Homologação pelo CNPJ.</span>'} <span class="small muted">Vem do app Homologação de fornecedores, pelo CNPJ. Fornecedor que fornece grupo <b>crítico</b> e ainda não está lá é enviado automaticamente ao salvar, para abrir a homologação.</span></div>`
       :`<div class="grid" style="margin-top:8px"><div><label>Situação</label><select name="homStatus"><option value="">Não homologado</option><option value="homologado" ${ed&&ed.homStatus==='homologado'?'selected':''}>Homologado</option><option value="restricao" ${ed&&ed.homStatus==='restricao'?'selected':''}>Homologado c/ restrição</option></select></div>
         <div><label>Homologado até</label><input name="homValidade" type="date" value="${v('homValidade')}"></div></div>`}</div>
     ${ed?'<p class="small muted">Os links de leilões já enviados continuam válidos após a edição.</p>':''}
     <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar fornecedor'}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
   <div class="card"><h2>Fornecedores cadastrados (${db.fornecedores.length})</h2>${db.fornecedores.length?`<div class="tw"><table><thead><tr><th>Razão social</th><th>CNPJ</th><th>Contato</th><th>E-mail</th><th>Contrato</th><th>Homologação</th><th></th></tr></thead><tbody>
-    ${db.fornecedores.map(f=>`<tr style="${ed&&ed.id===f.id?'background:var(--hl)':''}"><td><b>${esc(f.razao)}</b>${catsForn(f).length?`<div class="small muted">Fornece: ${esc(catsForn(f).map(x=>grupo(x).nome).join(', '))}</div>`:''}${f.contrato&&(f.contratoGrupos||[]).length?`<div class="small muted">${esc(f.contratoGrupos.map(x=>grupo(x).nome).join(', '))}</div>`:''}</td><td>${esc(f.cnpj)}</td><td>${esc(f.contato)}</td><td>${esc(f.email)}</td><td>${tagContrato(f)}</td><td>${homTag(f)}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm" data-act="editForn" data-id="${f.id}">Editar</button><button class="btn sm sec" data-act="delForn" data-id="${f.id}">Excluir</button></div></td></tr>`).join('')}
+    ${db.fornecedores.map(f=>`<tr style="${ed&&ed.id===f.id?'background:var(--hl)':''}"><td><b>${esc(f.razao)}</b>${catsForn(f).length?`<div class="small muted">Fornece: ${esc(catsForn(f).map(x=>grupo(x).nome).join(', '))}</div>`:''}${f.contrato&&(f.contratoGrupos||[]).length?`<div class="small muted">${esc(f.contratoGrupos.map(x=>grupo(x).nome).join(', '))}</div>`:''}</td><td>${esc(f.cnpj)}</td><td>${esc(f.contato)}</td><td>${esc(f.email)}</td><td>${tagContrato(f)}</td><td>${homTag(f)}${precisaHomolog(f)?`<div style="margin-top:4px"><button class="btn sm sec" data-act="homEnviar" data-id="${f.id}" title="Envia razão social, CNPJ e contatos para abrir a homologação">${f.homEnviado?'Reenviar':'Enviar'} p/ homologação</button></div>`:''}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm" data-act="editForn" data-id="${f.id}">Editar</button><button class="btn sm sec" data-act="delForn" data-id="${f.id}">Excluir</button></div></td></tr>`).join('')}
     </tbody></table></div>`:'<div class="empty">Nenhum fornecedor cadastrado.</div>'}</div>`;
 }
 
@@ -3178,6 +3193,7 @@ document.addEventListener('click',e=>{
     case 'matrizPadrao':if(!can('usuarios'))return;if(confirm('Restaurar a matriz de acesso padrão?')){db.matriz=matrizPadrao();save();}break;
     case 'funcSync':sincronizarSST();return;
     case 'homSync':sincronizarHomolog();render();return;
+    case 'homEnviar':{const f=db.fornecedores.find(x=>x.id===el.dataset.id);if(f)enviarParaHomolog(f,false);return;}
     case 'funcArquivo':document.getElementById('funcFile').click();return;
     case 'funcFiltro':ui.funcF=el.dataset.v;break;
     case 'funcToggle':{const f=funcPorId(el.dataset.id);if(!f)break;f.ativo=!f.ativo;save();toast(`${f.nome}: ${f.ativo?'ativo':'inativo'}.`);break;}
@@ -3403,7 +3419,9 @@ document.addEventListener('submit',e=>{
   else if(t==='fornecedor'){const ct=!!fd.get('contrato');if(ct&&!g('contratoVal'))return toast('Informe a validade do contrato.',true);
     const o={razao:g('razao'),cnpj:g('cnpj'),contato:g('contato'),email:g('email'),whats:g('whats'),categorias:db.grupos.filter(x=>fd.get('fc_'+x.id)).map(x=>x.id),contrato:ct,contratoNum:ct?g('contratoNum'):'',contratoVal:ct?g('contratoVal'):'',contratoPrazo:ct?parseInt(g('contratoPrazo'))||null:null,contratoObs:ct?g('contratoObs'):'',contratoGrupos:ct?db.grupos.filter(x=>fd.get('cg_'+x.id)).map(x=>x.id):[]};const x=db.fornecedores.find(f=>f.id===form.dataset.id);
     if(fd.has('homStatus')){o.homStatus=g('homStatus');o.homValidade=o.homStatus?g('homValidade'):'';}
-    if(x){Object.assign(x,o);ui.editForn=null;toast('Fornecedor atualizado.');}else{db.fornecedores.push({id:uid(),...o});toast('Fornecedor cadastrado.');}save();}
+    let fx=x;if(x){Object.assign(x,o);ui.editForn=null;toast('Fornecedor atualizado.');}else{fx={id:uid(),...o};db.fornecedores.push(fx);toast('Fornecedor cadastrado.');}save();
+    if(precisaHomolog(fx)&&!(fx.homEnviado&&Date.now()-fx.homEnviado.ts<6e4))setTimeout(()=>enviarParaHomolog(fx,false),300);
+    else if(!homChave()&&gruposCritForn(fx).length&&!homOk(fx))setTimeout(()=>toast(`${fx.razao} fornece grupo crítico: só poderá vender itens críticos depois de homologado.`,true),400);}
   else if(t==='config'){db.config.empresa=g('empresa')||db.config.empresa;db.config.comprador=g('comprador');db.config.cnpj=g('cnpj');db.config.responsavel=g('responsavel');db.config.cargo=g('cargo');save();toast('Configurações salvas.');}
   else if(t==='leilao'){
     const gSel=db.grupos.filter(x=>fd.get('grp_'+x.id));
