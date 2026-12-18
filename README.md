@@ -68,3 +68,9 @@ A pasta de cada empresa tem só um `index.html` que carrega o app principal e um
 (app instalável separado). A configuração do Firebase de cada empresa fica em `EMPRESAS`, no início do script do `index.html`.
 Para uma nova empresa: criar o projeto (Firestore + Authentication e-mail/senha e anônimo + domínio `eguilherme88-wq.github.io`),
 publicar `firestore.rules`, adicionar a entrada em `EMPRESAS` e copiar a pasta `essencis/` com o novo nome.
+
+## Material crítico e homologação de fornecedores
+
+- Em **Materiais**, marque **⚠ Material crítico**. O item aparece com o selo *crítico* na requisição (tela, aprovação e PDF), na lista de compras pendentes e em todas as telas de compra.
+- Material crítico só pode ser comprado de fornecedor **homologado** (ou homologado com restrição) **dentro da validade**. O bloqueio vale para leilão (publicação), cotação (escolha e aprovação), pequeno valor, pedido direto por contrato e compra direta.
+- **De onde vem a homologação**: com a integração ligada, do app *Homologação de fornecedores críticos*, pelo CNPJ. No app Homologação, gere a chave em *Configurações › Integração com o Sistema de Compras* e cole no Compras em *Fornecedores › Integração com a Homologação*. A lista é relida a cada 10 minutos ou pelo botão *Sincronizar agora*. Sem a integração, vale a situação e a validade informadas no cadastro de cada fornecedor.
