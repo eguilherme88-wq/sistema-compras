@@ -1573,6 +1573,7 @@ function render(){
   if(ui.minhaSenha&&NUVEM&&nv.perfil)app.insertAdjacentHTML('beforeend',modalSenha());
   else if(ui.bioPerg&&NUVEM&&nv.perfil&&nv.bioOk&&!bioDoUsuario()&&ui.mod)app.insertAdjacentHTML('beforeend',modalBio());
   if(ui.instalar)app.insertAdjacentHTML('beforeend',modalInstalar());
+  if(ui.filtroAberto&&FILTROS[ui.filtroAberto]){app.insertAdjacentHTML('beforeend',modalFiltro());const q=app.querySelector('form[data-form=filtro] input[name=q]');if(q&&!q.dataset.foc){q.dataset.foc=1;setTimeout(()=>{q.focus();q.select();},30);}}
   if(PWA.novaVersao)app.insertAdjacentHTML('beforeend','<div class="upd" role="status">Nova versão do app disponível. <button class="btn sm okb" data-act="atualizarApp">Atualizar</button></div>');
   document.querySelectorAll('[data-k]').forEach(el=>{if(keep[el.dataset.k]!=null)el.value=keep[el.dataset.k];if(el.dataset.k===act)el.focus();});
   if(document.getElementById('fluxoFrame'))montarFluxo();
@@ -2622,6 +2623,75 @@ function vConfig(){
     ${ui.verif||''}</div>`;
 }
 
+/* ===================== Filtros de pesquisa dos cadastros =====================
+   Botão "Filtrar" abre uma tela com todos os campos; os filtros ativos aparecem como etiquetas acima da lista. */
+const semAc=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const temTxt=(q,...cs)=>{const t=semAc(q).trim();if(!t)return true;const d=t.replace(/\D/g,'');return t.split(/\s+/).every(p=>cs.some(c=>semAc(c).includes(p)))||(d.length>=4&&cs.some(c=>soDig(c).includes(d)));};
+const FILTROS={
+  materiais:{titulo:'Filtrar materiais',campos:()=>[
+    {k:'q',l:'Pesquisar',tipo:'txt',ph:'Código, descrição ou especificação'},
+    {k:'grupo',l:'Grupo',tipo:'sel',ops:db.grupos.map(g=>[g.id,g.nome])},
+    {k:'crit',l:'Criticidade',tipo:'sel',ops:[['s','Só críticos'],['n','Só não críticos']]},
+    {k:'un',l:'Unidade',tipo:'txt',ph:'Ex.: saco, par, m³'},
+    {k:'ca',l:'CA (EPI)',tipo:'sel',ops:[['com','Com CA'],['sem','Grupo exige CA e está sem CA'],['venc','CA vencido'],['vence','CA vence em até 60 dias']]},
+    {k:'tam',l:'Tamanhos',tipo:'sel',ops:[['s','Com tamanho/numeração'],['n','Sem tamanho']]},
+    {k:'preco',l:'Último preço',tipo:'sel',ops:[['s','Com histórico de preço'],['n','Sem histórico de preço']]}],
+    ok:(m,f)=>temTxt(f.q,m.codigo,m.nome,m.espec,m.fabricante)&&(!f.grupo||m.grupo===f.grupo)&&(!f.crit||(f.crit==='s')===ehCrit(m))
+      &&(!f.un||semAc(m.unidade).includes(semAc(f.un).trim()))
+      &&(!f.ca||(f.ca==='com'?!!m.ca:f.ca==='sem'?(grupo(m.grupo).ca&&!m.ca):f.ca==='venc'?(!!m.caValidade&&m.caValidade<hojeISO()):(!!m.caValidade&&m.caValidade>=hojeISO()&&(new Date(m.caValidade)-new Date())/864e5<=60)))
+      &&(!f.tam||(f.tam==='s')===(tamanhosDe(m).length>0))&&(!f.preco||(f.preco==='s')===!!ultimoPreco(m.id))},
+  servicos:{titulo:'Filtrar serviços',campos:()=>[
+    {k:'q',l:'Pesquisar',tipo:'txt',ph:'Código, descrição ou escopo'},
+    {k:'grupo',l:'Grupo',tipo:'sel',ops:db.grupos.map(g=>[g.id,g.nome])},
+    {k:'crit',l:'Criticidade',tipo:'sel',ops:[['s','Só críticos'],['n','Só não críticos']]},
+    {k:'un',l:'Unidade',tipo:'txt',ph:'Ex.: hora, mês, serviço'},
+    {k:'preco',l:'Último preço',tipo:'sel',ops:[['s','Com histórico de preço'],['n','Sem histórico de preço']]}],
+    ok:(m,f)=>temTxt(f.q,m.codigo,m.nome,m.espec)&&(!f.grupo||m.grupo===f.grupo)&&(!f.crit||(f.crit==='s')===ehCrit(m))
+      &&(!f.un||semAc(m.unidade).includes(semAc(f.un).trim()))&&(!f.preco||(f.preco==='s')===!!ultimoPreco(m.id))},
+  grupos:{titulo:'Filtrar grupos',campos:()=>[
+    {k:'q',l:'Pesquisar',tipo:'txt',ph:'Nome do grupo'},
+    {k:'crit',l:'Crítico',tipo:'sel',ops:[['s','Só grupos críticos'],['n','Só não críticos']]},
+    {k:'ca',l:'Exige CA',tipo:'sel',ops:[['s','Exige CA'],['n','Não exige CA']]},
+    {k:'uso',l:'Itens',tipo:'sel',ops:[['mat','Com materiais'],['serv','Com serviços'],['vazio','Sem itens']]}],
+    ok:(g,f)=>{const nm=db.materiais.filter(m=>m.grupo===g.id&&!ehServ(m)).length,ns=db.materiais.filter(m=>m.grupo===g.id&&ehServ(m)).length;
+      return temTxt(f.q,g.nome)&&(!f.crit||(f.crit==='s')===!!g.critico)&&(!f.ca||(f.ca==='s')===!!g.ca)&&(!f.uso||(f.uso==='mat'?nm>0:f.uso==='serv'?ns>0:nm+ns===0));}},
+  fornecedores:{titulo:'Filtrar fornecedores',campos:()=>[
+    {k:'q',l:'Pesquisar',tipo:'txt',ph:'Razão social, CNPJ, contato, e-mail ou WhatsApp'},
+    {k:'cat',l:'Categoria que fornece',tipo:'sel',ops:db.grupos.map(g=>[g.id,g.nome])},
+    {k:'crit',l:'Fornece grupo crítico',tipo:'sel',ops:[['s','Sim'],['n','Não']]},
+    {k:'hom',l:'Homologação',tipo:'sel',ops:[['ok','Homologado e dentro da validade'],['nao','Sem homologação válida'],['analise','Em análise'],['enviado','Enviado para homologação'],['venc','Homologação vencida']]},
+    {k:'ct',l:'Contrato',tipo:'sel',ops:[['vig','Contrato vigente'],['v30','Vence em até 30 dias'],['venc','Contrato vencido'],['sem','Sem contrato']]},
+    {k:'cnpj',l:'CNPJ',tipo:'sel',ops:[['s','Com CNPJ'],['n','Sem CNPJ']]}],
+    ok:(x,f)=>{const h=homInfo(x),d=diasContrato(x);
+      return temTxt(f.q,x.razao,x.cnpj,x.contato,x.email,x.whats)&&(!f.cat||catsForn(x).includes(f.cat))&&(!f.crit||(f.crit==='s')===(gruposCritForn(x).length>0))
+      &&(!f.hom||(f.hom==='ok'?homOk(x):f.hom==='nao'?!homOk(x):f.hom==='analise'?h.st==='analise':f.hom==='enviado'?(h.st==='naoenc'&&!!x.homEnviado):(['homologado','restricao'].includes(h.st)&&!!h.validade&&h.validade<hojeISO())))
+      &&(!f.ct||(f.ct==='vig'?contratoVigente(x):f.ct==='v30'?(contratoVigente(x)&&d!==null&&d<=30):f.ct==='venc'?(!!x.contrato&&!contratoVigente(x)):!x.contrato))
+      &&(!f.cnpj||(f.cnpj==='s')===(soDig(x.cnpj).length>0));}}
+};
+const filtroDe=alvo=>(ui.filtros||{})[alvo]||{};
+const nFiltros=alvo=>Object.values(filtroDe(alvo)).filter(v=>String(v||'').trim()).length;
+const aplicaFiltro=(alvo,lista)=>{const f=filtroDe(alvo);return nFiltros(alvo)?lista.filter(x=>FILTROS[alvo].ok(x,f)):lista;};
+// botão "Filtrar" + etiquetas dos filtros ativos
+function barraFiltro(alvo,total,vistos){
+  const f=filtroDe(alvo),n=nFiltros(alvo);
+  const chips=FILTROS[alvo].campos().filter(c=>String(f[c.k]||'').trim()).map(c=>{const v=c.tipo==='sel'?((c.ops.find(o=>o[0]===f[c.k])||[])[1]||f[c.k]):f[c.k];
+    return `<span class="tag t-aberto" style="text-transform:none;display:inline-flex;gap:6px;align-items:center">${esc(c.l)}: ${esc(v)}<a href="#" data-act="filtroTirar" data-alvo="${alvo}" data-k="${c.k}" title="Tirar este filtro" style="color:inherit;text-decoration:none;font-weight:700">×</a></span>`;}).join(' ');
+  return `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">${n?`<span class="small muted">${vistos} de ${total}</span>`:''}
+    <button type="button" class="btn sm ${n?'':'sec'}" data-act="filtroAbrir" data-alvo="${alvo}">🔍 Filtrar${n?` (${n})`:''}</button>${n?`<button type="button" class="btn sm sec" data-act="filtroLimpar" data-alvo="${alvo}">Limpar filtros</button>`:''}</div>
+    ${n?`<div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${chips}</div>`:''}`;
+}
+function modalFiltro(){
+  const alvo=ui.filtroAberto,F=FILTROS[alvo];if(!F)return '';const f=filtroDe(alvo);
+  return `<div class="modal" data-act="fecharModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="mFil" style="max-width:640px">
+    <div class="row"><h2 id="mFil" class="sp">${F.titulo}</h2><button type="button" class="btn sm sec" data-act="fecharModal">Fechar</button></div>
+    <p class="small muted" style="margin:4px 0 12px">Preencha só o que quiser filtrar; os campos em branco não limitam a lista.</p>
+    <form data-form="filtro" data-alvo="${alvo}"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      ${F.campos().map(c=>`<div${c.tipo==='txt'&&c.k==='q'?' style="grid-column:1/-1"':''}><label>${esc(c.l)}</label>${c.tipo==='txt'
+        ?`<input name="${c.k}" value="${esc(f[c.k]||'')}" placeholder="${esc(c.ph||'')}" autocomplete="off"${c.k==='q'?' autofocus':''}>`
+        :`<select name="${c.k}"><option value="">Todos</option>${c.ops.map(o=>`<option value="${esc(o[0])}" ${f[c.k]===o[0]?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`}</div>`).join('')}
+    </div><div class="row" style="margin-top:16px;justify-content:flex-end"><button type="button" class="btn sec" data-act="filtroLimpar" data-alvo="${alvo}">Limpar</button><button class="btn">Aplicar filtros</button></div></form>
+  </div></div>`;
+}
 function vHistorico(){
   const m=ui.histMat&&db.materiais.find(x=>x.id===ui.histMat);if(!m)return '';
   const h=historico(m.id),u=h[h.length-1],vs=h.map(e=>e.valor);
@@ -2650,8 +2720,9 @@ function vMateriais(serv){
   const T=serv?{um:'serviço',Um:'Serviço',uns:'serviços',Uns:'Serviços',art:'o'}:{um:'material',Um:'Material',uns:'materiais',Uns:'Materiais',art:'o'};
   const doTipo=m=>serv?ehServ(m):!ehServ(m),todos=db.materiais.filter(doTipo);
   const ed=ui.editMat&&todos.find(m=>m.id===ui.editMat);const v=k=>esc(ed?ed[k]||'':'');
-  const gSel=ed?ed.grupo:(ui.filtroGrupo||'');const gObj=db.grupos.find(g=>g.id===gSel);
-  const lista=db.grupos.filter(g=>!ui.filtroGrupo||g.id===ui.filtroGrupo).map(g=>({g,ms:todos.filter(m=>m.grupo===g.id&&(!ui.filtroCrit||ehCrit(m)))})).filter(x=>x.ms.length);
+  const alvo=serv?'servicos':'materiais',vis=aplicaFiltro(alvo,todos);
+  const gSel=ed?ed.grupo:(filtroDe(alvo).grupo||'');const gObj=db.grupos.find(g=>g.id===gSel);
+  const lista=db.grupos.map(g=>({g,ms:vis.filter(m=>m.grupo===g.id)})).filter(x=>x.ms.length);
   const nCrit=todos.filter(ehCrit).length;
   return `${vHistorico()}<div class="card" id="formTopo"><h2>${ed?'Editar '+T.um:'Cadastrar '+T.um}</h2>
   <form data-form="material" data-tipo="${serv?'servico':'material'}" data-id="${ed?ed.id:''}" data-ca="${!serv&&gObj&&gObj.ca?1:0}"><div class="grid">
@@ -2668,14 +2739,13 @@ function vMateriais(serv){
     ${serv?'':'<div class="ca-only note small" style="margin-top:10px">EPI só pode ser vendido com CA válido emitido pelo Ministério do Trabalho e Emprego (NR-6). Confira o número e a validade na consulta oficial de CA.</div>'}
     <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar '+T.um}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
   <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="sp" style="margin:0">${T.Uns} cadastrados (${todos.length})${nCrit?` <span class="small muted" style="font-weight:400">· ${nCrit} crítico(s)</span>`:''}</h2>
-    <label class="gchip" style="margin:0"><input type="checkbox" id="filtroCrit" ${ui.filtroCrit?'checked':''}> Só críticos</label>
-    <select id="filtroGrupo" style="max-width:300px"><option value="">Todos os grupos</option>${db.grupos.map(g=>`<option value="${g.id}" ${ui.filtroGrupo===g.id?'selected':''}>${esc(g.nome)}</option>`).join('')}</select></div>
+    ${barraFiltro(alvo,todos.length,vis.length)}</div>
   ${lista.length?`<div class="tw"><table><thead><tr><th>Código</th><th>Descrição</th><th>Unidade</th>${serv?'':'<th>CA / Fabricante</th>'}<th class="num">Último preço</th><th>${serv?'Escopo':'Especificação'}</th><th></th></tr></thead><tbody>
     ${lista.map(({g,ms})=>`<tr class="grp"><td colspan="${serv?6:7}">${esc(g.nome)}${critTag(g.critico)} <span class="muted" style="font-weight:400">· ${ms.length} item(ns)${!serv&&g.ca?' · exige CA':''}</span></td></tr>`+ms.map(m=>`<tr style="${ed&&ed.id===m.id?'background:var(--hl)':''}"><td>${esc(m.codigo)}</td><td><b>${esc(m.nome)}</b>${critTag(ehCrit(m))}${tamanhosDe(m).length?`<div class="small muted">Tamanhos: ${esc(tamanhosDe(m).length>6?tamanhosDe(m)[0]+' a '+tamanhosDe(m).slice(-1)[0]:tamanhosDe(m).join(', '))}${m.tamanhos?'':' (padrão calçado)'}</div>`:''}</td><td>${esc(m.unidade)}</td>
       ${serv?'':`<td>${grupo(m.grupo).ca?(m.ca?caHtml(m):'<span class="tag t-encerrado">sem CA</span>'):'<span class="muted">—</span>'}${m.fabricante?`<div class="small muted">${esc(m.fabricante)}</div>`:''}</td>`}
       <td class="num">${(()=>{const u=ultimoPreco(m.id);return u?`<b>${fmt(u.valor)}</b><div class="small muted">${dataCurta(u.ts)} · ${historico(m.id).length} reg.</div>`:'<span class="muted small">sem histórico</span>';})()}</td>
       <td class="muted small">${esc(m.espec)}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm sec" data-act="hist" data-id="${m.id}">Histórico</button><button class="btn sm" data-act="editMat" data-id="${m.id}">Editar</button><button class="btn sm sec" data-act="delMat" data-id="${m.id}">Excluir</button></div></td></tr>`).join('')).join('')}
-    </tbody></table></div>`:`<div class="empty">Nenhum ${T.um} neste filtro.</div>`}</div>
+    </tbody></table></div>`:`<div class="empty">${todos.length?`Nenhum ${T.um} encontrado com estes filtros.`:`Nenhum ${T.um} cadastrado.`}</div>`}</div>
 `;
 }
 
@@ -2688,8 +2758,10 @@ function vGrupos(){
       <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:400;font-size:14px"><input type="checkbox" name="ca" ${eg&&eg.ca?'checked':''}> Exige CA (grupo de EPI)</label>
       <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-weight:400;font-size:14px" title="Materiais e serviços deste grupo só podem ser comprados de fornecedor homologado e dentro da validade"><input type="checkbox" name="critico" ${eg&&eg.critico?'checked':''}> ⚠ Grupo crítico (exige fornecedor homologado)</label>
       <button class="btn">${eg?'Salvar grupo':'Adicionar grupo'}</button>${eg?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</form>
-    <div class="tw"><table><thead><tr><th>Grupo</th><th>Exige CA</th><th>Crítico</th><th class="num">Materiais</th><th class="num">Serviços</th><th></th></tr></thead><tbody>
-    ${db.grupos.map(g=>`<tr style="${eg&&eg.id===g.id?'background:var(--hl)':''}"><td><b>${esc(g.nome)}</b></td><td>${g.ca?'<span class="tag t-aberto">sim</span>':'<span class="muted">não</span>'}</td><td>${g.critico?'<span class="tag t-encerrado" style="text-transform:none">⚠ crítico</span>':'<span class="muted">não</span>'}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&!ehServ(m)).length}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&ehServ(m)).length}</td>
+    <div class="row" style="margin-bottom:8px"><h3 class="sp" style="margin:0">Grupos cadastrados (${db.grupos.length})</h3>${barraFiltro('grupos',db.grupos.length,aplicaFiltro('grupos',db.grupos).length)}</div>
+    ${aplicaFiltro('grupos',db.grupos).length?'':`<div class="empty">Nenhum grupo encontrado com estes filtros.</div>`}
+    <div class="tw"${aplicaFiltro('grupos',db.grupos).length?'':' hidden'}><table><thead><tr><th>Grupo</th><th>Exige CA</th><th>Crítico</th><th class="num">Materiais</th><th class="num">Serviços</th><th></th></tr></thead><tbody>
+    ${aplicaFiltro('grupos',db.grupos).map(g=>`<tr style="${eg&&eg.id===g.id?'background:var(--hl)':''}"><td><b>${esc(g.nome)}</b></td><td>${g.ca?'<span class="tag t-aberto">sim</span>':'<span class="muted">não</span>'}</td><td>${g.critico?'<span class="tag t-encerrado" style="text-transform:none">⚠ crítico</span>':'<span class="muted">não</span>'}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&!ehServ(m)).length}</td><td class="num">${db.materiais.filter(m=>m.grupo===g.id&&ehServ(m)).length}</td>
       <td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm sec" data-act="editGrupo" data-id="${g.id}">Editar</button><button class="btn sm sec" data-act="delGrupo" data-id="${g.id}">Excluir</button></div></td></tr>`).join('')}
     </tbody></table></div></div>`;
 }
@@ -2718,9 +2790,10 @@ function vFornecedores(){
         <div><label>Homologado até</label><input name="homValidade" type="date" value="${v('homValidade')}"></div></div>`}</div>
     ${ed?'<p class="small muted">Os links de leilões já enviados continuam válidos após a edição.</p>':''}
     <div class="row" style="margin-top:12px"><button class="btn">${ed?'Salvar alterações':'Adicionar fornecedor'}</button>${ed?'<button type="button" class="btn sec" data-act="cancelEdit">Cancelar</button>':''}</div></form></div>
-  <div class="card"><h2>Fornecedores cadastrados (${db.fornecedores.length})</h2>${db.fornecedores.length?`<div class="tw"><table><thead><tr><th>Razão social</th><th>CNPJ</th><th>Contato</th><th>E-mail</th><th>Contrato</th><th>Homologação</th><th></th></tr></thead><tbody>
-    ${db.fornecedores.map(f=>`<tr style="${ed&&ed.id===f.id?'background:var(--hl)':''}"><td><b>${esc(f.razao)}</b>${catsForn(f).length?`<div class="small muted">Fornece: ${esc(catsForn(f).map(x=>grupo(x).nome).join(', '))}</div>`:''}${f.contrato&&(f.contratoGrupos||[]).length?`<div class="small muted">${esc(f.contratoGrupos.map(x=>grupo(x).nome).join(', '))}</div>`:''}</td><td>${esc(f.cnpj)}</td><td>${esc(f.contato)}</td><td>${esc(f.email)}</td><td>${tagContrato(f)}</td><td>${homTag(f)}${precisaHomolog(f)?`<div style="margin-top:4px"><button class="btn sm sec" data-act="homEnviar" data-id="${f.id}" title="Envia razão social, CNPJ e contatos para abrir a homologação">${f.homEnviado?'Reenviar':'Enviar'} p/ homologação</button></div>`:''}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm" data-act="editForn" data-id="${f.id}">Editar</button><button class="btn sm sec" data-act="delForn" data-id="${f.id}">Excluir</button></div></td></tr>`).join('')}
-    </tbody></table></div>`:'<div class="empty">Nenhum fornecedor cadastrado.</div>'}</div>`;
+  <div class="card"><div class="row" style="margin-bottom:8px"><h2 class="sp" style="margin:0">Fornecedores cadastrados (${db.fornecedores.length})</h2>${db.fornecedores.length?barraFiltro('fornecedores',db.fornecedores.length,aplicaFiltro('fornecedores',db.fornecedores).length):''}</div>
+  ${db.fornecedores.length&&!aplicaFiltro('fornecedores',db.fornecedores).length?'<div class="empty">Nenhum fornecedor encontrado com estes filtros.</div>':''}${aplicaFiltro('fornecedores',db.fornecedores).length?`<div class="tw"><table><thead><tr><th>Razão social</th><th>CNPJ</th><th>Contato</th><th>E-mail</th><th>Contrato</th><th>Homologação</th><th></th></tr></thead><tbody>
+    ${aplicaFiltro('fornecedores',db.fornecedores).map(f=>`<tr style="${ed&&ed.id===f.id?'background:var(--hl)':''}"><td><b>${esc(f.razao)}</b>${catsForn(f).length?`<div class="small muted">Fornece: ${esc(catsForn(f).map(x=>grupo(x).nome).join(', '))}</div>`:''}${f.contrato&&(f.contratoGrupos||[]).length?`<div class="small muted">${esc(f.contratoGrupos.map(x=>grupo(x).nome).join(', '))}</div>`:''}</td><td>${esc(f.cnpj)}</td><td>${esc(f.contato)}</td><td>${esc(f.email)}</td><td>${tagContrato(f)}</td><td>${homTag(f)}${precisaHomolog(f)?`<div style="margin-top:4px"><button class="btn sm sec" data-act="homEnviar" data-id="${f.id}" title="Envia razão social, CNPJ e contatos para abrir a homologação">${f.homEnviado?'Reenviar':'Enviar'} p/ homologação</button></div>`:''}</td><td class="num"><div class="row" style="justify-content:flex-end"><button class="btn sm" data-act="editForn" data-id="${f.id}">Editar</button><button class="btn sm sec" data-act="delForn" data-id="${f.id}">Excluir</button></div></td></tr>`).join('')}
+    </tbody></table></div>`:(db.fornecedores.length?'':'<div class="empty">Nenhum fornecedor cadastrado.</div>')}</div>`;
 }
 
 /* Envio dos convites: Gmail, Outlook, WhatsApp ou programa de e-mail do computador */
@@ -3094,11 +3167,14 @@ document.addEventListener('click',e=>{
     if(a==='tab'&&TAB_PERM[el.dataset.v]&&!can(TAB_PERM[el.dataset.v]))return toast('Seu perfil não tem acesso a esta tela.',true);}
   const l=db.leiloes.find(x=>x.id===ui.id);
   switch(a){
-    case 'tab':window.scrollTo(0,0);ui={mod:ui.mod||'leilao',reqFiltro:el.dataset.v==='requisicoes'?null:ui.reqFiltro,tab:el.dataset.v,view:null,id:null,editForn:null,editMat:null,editGrupo:null,filtroGrupo:''};break;
+    case 'tab':window.scrollTo(0,0);ui={mod:ui.mod||'leilao',reqFiltro:el.dataset.v==='requisicoes'?null:ui.reqFiltro,tab:el.dataset.v,view:null,id:null,editForn:null,editMat:null,editGrupo:null,filtroGrupo:'',filtros:ui.filtros};break;
     case 'novo':ui.view='novo';break;
     case 'novoMenu':ui={...ui,tab:'leiloes',view:'novo',id:null,prefill:null};break;
     case 'instalar':return instalarApp();
-    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;break;
+    case 'fecharModal':if(el.classList.contains('modal')&&e.target!==el)return;ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;ui.filtroAberto=null;break;
+    case 'filtroAbrir':ui.filtroAberto=el.dataset.alvo;break;
+    case 'filtroLimpar':ui.filtros={...(ui.filtros||{}),[el.dataset.alvo]:{}};ui.filtroAberto=null;break;
+    case 'filtroTirar':{e.preventDefault();const a=el.dataset.alvo,f={...filtroDe(a)};delete f[el.dataset.k];ui.filtros={...(ui.filtros||{}),[a]:f};break;}
     case 'atualizarApp':if(PWA.novaVersao)PWA.novaVersao.postMessage('partner-compras:atualizar');return;
     case 'tema':tema=tema==='dark'?'light':'dark';try{localStorage.setItem(TKEY,tema);}catch(e){}aplicarTema();render();return;
     case 'tela':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('O navegador não permitiu a tela cheia. Use F11.',true));return;
@@ -3295,7 +3371,7 @@ document.addEventListener('input',e=>{if(e.target.dataset&&e.target.dataset.k===
   if(e.target.id==='cdBusca'){filtrarCd(e.target.value);return;}
   if(e.target.classList&&e.target.classList.contains('cvv')){const v=parseFloat(e.target.value),t=document.getElementById('cvt_'+e.target.dataset.i);if(t)t.textContent=v>0?fmt(v*(+e.target.dataset.q)):'—';return;}
   if(e.target.dataset&&e.target.dataset.k==='rq_busca'&&ui.reqDraft){ui.reqDraft.busca=e.target.value;filtrarMatsReq();}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.instalar||ui.minhaSenha||ui.bioPerg)){ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;render();return;}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.instalar||ui.minhaSenha||ui.bioPerg||ui.filtroAberto)){ui.instalar=false;ui.minhaSenha=false;ui.bioPerg=false;ui.filtroAberto=null;render();return;}});
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('.bidbox input')){e.preventDefault();e.target.parentElement.querySelector('button').click();}
 });
@@ -3319,8 +3395,6 @@ document.addEventListener('change',e=>{
   if(e.target.id==='cdForn'){const v=e.target.value;if(ui.cd&&ui.cd.itens.length&&v!==ui.cd.forn&&!confirm('Trocar o fornecedor limpa os itens adicionados. Continuar?')){e.target.value=ui.cd.forn;return;}ui.cd={forn:v,itens:v===(ui.cd||{}).forn?ui.cd.itens:[]};ui.cdBusca='';render();return;}
   if(e.target.id==='cdMat'){const vl=document.getElementById('cdVal');if(vl)vl.value='';atualizarCdTam();return;}
   if(e.target.id==='stEmp'){const o=e.target.selectedOptions[0],f=e.target.form;if(o&&o.value!==undefined&&f){if(o.value)f.matricula.value=o.value;if(o.dataset.nome)f.nome.value=o.dataset.nome;}return;}
-  if(e.target.id==='filtroGrupo'){ui.filtroGrupo=e.target.value;render();}
-  if(e.target.id==='filtroCrit'){ui.filtroCrit=e.target.checked;render();}
   if(e.target.classList.contains('calchk')){if(!podeCalendario()){e.target.checked=!e.target.checked;return toast('Somente Administrador e Master alteram o calendário.',true);}
     db=load();db.calCat=db.calCat||{};const k=e.target.dataset.sem,gid=e.target.dataset.g;const arr=new Set(db.calCat[k]||[]);
     e.target.checked?arr.add(gid):arr.delete(gid);db.calCat[k]=[...arr];db.calPor=usuarioComprador();db.calEm=Date.now();save();
@@ -3369,6 +3443,8 @@ document.addEventListener('submit',e=>{
   if(t==='limitePV'){const v=Math.round(parseFloat(fd.get('limite'))*100)/100;if(!(v>0))return toast('Informe um limite válido.',true);db.config.pequenoValor={limite:v,por:usuarioComprador(),em:Date.now()};save();toast('Limite de pequeno valor: '+fmt(v)+' por fornecedor por semana.');return render();}
   if(t==='notif'){const url=g0('url');if(url&&!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return toast('Use a URL do app da Web do Google Apps Script (https://script.google.com/…/exec).',true);
     db.config.notif={url,chave:g0('chave'),extra:g0('extra'),ativo:!!fd.get('ativo'),por:usuarioComprador(),em:Date.now()};ui.novaChave=null;save();toast('Notificações por e-mail salvas.');return render();}
+  if(t==='filtro'){const a=form.dataset.alvo,f={};FILTROS[a].campos().forEach(c=>{const v=String(fd.get(c.k)||'').trim();if(v)f[c.k]=v;});
+    ui.filtros={...(ui.filtros||{}),[a]:f};ui.filtroAberto=null;render();return;}
   if(t==='homcfg'){const k=g0('chave');if(k&&k.split(':').length<3)return toast('Chave inválida: copie a chave completa no app Homologação (Configurações).',true);
     db.config.homologChave=k;save();toast(k?'Chave salva. Lendo a Homologação…':'Integração desligada: vale a homologação do cadastro de cada fornecedor.');render();if(k)sincronizarHomolog();return;}
   if(t==='sstcfg'){db.config.sst={projectId:g0('projectId')||SST_PADRAO.projectId,apiKey:g0('apiKey')||SST_PADRAO.apiKey,doc:g0('doc')||SST_PADRAO.doc};save();toast('Integração com o SST salva.');return render();}
