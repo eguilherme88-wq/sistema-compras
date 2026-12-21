@@ -30,6 +30,19 @@ service cloud.firestore {
       allow delete: if staffW();
     }
 
+    // Avisos na Área de Trabalho: emergenciais aguardando o gestor, legíveis por quem tem a chave (ninguém lista a coleção).
+    // Os gestores vão só como hash do e-mail.
+    match /sistema/avisos { allow get: if staff(); allow write: if staffW(); }
+    match /integracaoAvisos/{chave} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if staffW()
+        && getAfter(/databases/$(database)/documents/sistema/avisos).data.chave == chave
+        && request.resource.data.keys().hasOnly(['versao', 'json'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 200000;
+      allow delete: if staffW();
+    }
+
     match /usuarios/{uid} {
       allow get: if staff() || (request.auth != null && request.auth.uid == uid);
       allow list: if staff();

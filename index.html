@@ -579,6 +579,32 @@ function resumoIntegracao(d){
 }
 const chaveIntegracao=()=>db.config&&db.config.integracaoChave?FB_CFG.projectId+':'+db.config.integracaoChave:'';
 function novaChaveIntegracao(){const a=new Uint8Array(30);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+/* ===================== Avisos na Área de Trabalho =====================
+   Lista das requisições emergenciais aguardando o gestor, lida pela Área de Trabalho com a chave (como a da Análise Crítica).
+   Os gestores vão só como hash SHA-256 do e-mail: a Área de Trabalho compara com o e-mail de quem está logado lá. */
+const chaveAvisos=()=>db.config&&db.config.avisosChave?FB_CFG.projectId+':'+db.config.avisosChave:'';
+const _hashEm={};
+function hashEmail(e){e=String(e||'').trim().toLowerCase();if(!e)return '';if(_hashEm[e])return _hashEm[e];
+  if(_hashEm[e]===undefined&&window.crypto&&crypto.subtle){_hashEm[e]=null;
+    crypto.subtle.digest('SHA-256',new TextEncoder().encode(e)).then(b=>{_hashEm[e]=[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');if(nv.carregado)save();}).catch(()=>{});}
+  return '';}
+const gestoresAvisos=d=>(d.usuarios||[]).filter(u=>u.ativo!==false&&(u.perfil==='admin'||u.gestor));
+function resumoAvisos(d){
+  const gest=[...new Set(gestoresAvisos(d).map(u=>hashEmail(u.email)).filter(Boolean))].sort();
+  const pend=(d.requisicoes||[]).filter(r=>r.status==='enviada'&&r.prioridade==='emergencial')
+    .map(r=>({id:r.id,numero:r.numero||'',solicitante:r.solicitante||'',setor:r.setor||'',obra:r.obra||'',itens:(r.itens||[]).length,
+      est:Math.round((estimReq(r)||0)*100)/100,enviada:quandoEnviada(r),just:String(r.justificativa||'').slice(0,300)}))
+    .sort((a,b)=>a.enviada-b.enviada).slice(0,50);
+  return JSON.stringify({empresa:(d.config&&d.config.empresa)||'',app:URL_APP,gestores:gest,pendentes:pend});
+}
+function vAvisosAT(){
+  const k=chaveAvisos(),G=gestoresAvisos(db),sem=G.filter(u=>!u.email);
+  return `<div class="card"><h2>Avisos na Área de Trabalho</h2><p class="small muted" style="margin-top:0">Mostra as requisições <b>emergenciais</b> aguardando aprovação no painel de <b>Avisos</b> da Área de Trabalho, só para os <b>gestores</b> (e o Administrador). O aviso some sozinho quando a requisição é aprovada ou reprovada. A Área de Trabalho reconhece o gestor pelo <b>e-mail</b>: ele precisa ser o mesmo aqui e no login da Área de Trabalho.</p>
+    ${NUVEM?`<p class="small muted">Gere a chave, copie e cole na Área de Trabalho em <b>Configurações › Avisos do Compras</b> (só o Administrador).</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input readonly id="avisosChave" value="${esc(k)}" placeholder="Nenhuma chave gerada" style="flex:1;min-width:260px;font-family:Consolas,monospace"><button type="button" class="btn sec" data-act="avisosCopiar">Copiar</button><button type="button" class="btn" data-act="avisosGerar">${k?'Gerar nova chave':'Gerar chave'}</button></div>
+    <p class="small muted" style="margin-bottom:0">Recebem o aviso: ${G.filter(u=>u.email).map(u=>esc(u.nome)+' ('+esc(u.email)+')').join(', ')||'ninguém'}.${sem.length?` <span class="lose">Sem e-mail (não recebem): ${sem.map(u=>esc(u.nome)).join(', ')}. Cadastre o e-mail em Usuários e acessos.</span>`:''}</p>`
+    :'<div class="note warn">Disponível só no endereço publicado (dados na nuvem).</div>'}</div>`;
+}
 function vIntegracao(){
   const k=chaveIntegracao();
   return `<div class="card"><h2>Integração com a Análise Crítica</h2><p class="small muted" style="margin-top:0">Envia ao app <b>Análise Crítica da Diretoria</b>, mês a mês, o percentual de <b>requisições emergenciais</b> (emergenciais ÷ requisições enviadas para aprovação) e de <b>compras emergenciais</b> (pedidos e leilões ligados a requisições emergenciais ÷ todas as compras). Só números são enviados: nenhum nome, material ou valor.</p>
@@ -591,6 +617,7 @@ function docsDe(d){
   const out={},put=(p,data)=>{out[p]={data,k:JSON.stringify(data)};};
   const est={};ESTADO_KEYS.forEach(k=>{if(d[k]!==undefined)est[k]=d[k];});put('sistema/estado',{json:JSON.stringify(est)});
   if(d.matriz&&(can('usuarios')||nv.gravarMatriz))put('sistema/matriz',{master:d.matriz.master||{},usuario:d.matriz.usuario||{}});
+  if(d.config&&d.config.avisosChave){put('sistema/avisos',{chave:d.config.avisosChave});put('integracaoAvisos/'+d.config.avisosChave,{versao:1,json:resumoAvisos(d)});}
   if(d.config&&d.config.integracaoChave){put('sistema/integracao',{chave:d.config.integracaoChave});put('integracaoAnaliseCritica/'+d.config.integracaoChave,{versao:1,meses:resumoIntegracao(d)});}
   (d.requisicoes||[]).forEach(r=>put('requisicoes/'+r.id,{json:JSON.stringify(r)}));
   (d.precos||[]).forEach(r=>put('precos/'+r.id,{json:JSON.stringify(r)}));
@@ -614,7 +641,7 @@ function nuvemSalvar(){
   if(!nv.raw||!nv.carregado)return;
   const novo=docsDe(db),ant=nv.ultimo||{},ops=[];
   for(const p in novo)if(!ant[p]||ant[p].k!==novo[p].k)ops.push(['set',p,novo[p].data]);
-  for(const p in ant)if(!novo[p]&&/^(requisicoes|precos|emails|leiloes|pedidos|publico|convites|pedidoPub|cotacoes|cotacaoPub|integracaoAnaliseCritica)\//.test(p))ops.push(['del',p]);
+  for(const p in ant)if(!novo[p]&&/^(requisicoes|precos|emails|leiloes|pedidos|publico|convites|pedidoPub|cotacoes|cotacaoPub|integracaoAnaliseCritica|integracaoAvisos)\//.test(p))ops.push(['del',p]);
   nv.ultimo=novo;if(!ops.length)return _fila;
   const F=nv.F;nv.salvando=(nv.salvando||0)+1;
   _fila=_fila.then(async()=>{for(let i=0;i<ops.length;i+=400){const b=F.writeBatch(F.fs);
@@ -2600,7 +2627,7 @@ document.addEventListener('fullscreenchange',()=>{const fr=document.getElementBy
   fr.style.height=on?'100%':'';try{fr.contentWindow.__setFS(on);}catch(e){}});
 function vConfig(){
   const c=sstCfg(),lg=logoEmp();
-  return `${vNotif()}${vIntegracao()}${vHomologCfg()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
+  return `${vNotif()}${vIntegracao()}${vAvisosAT()}${vHomologCfg()}<div class="card"><h2>Logomarca da empresa</h2><p class="small muted" style="margin-top:0">Aparece no canto superior esquerdo do menu lateral e na tela inicial, para todos os usuários. Use PNG, JPG, SVG ou WEBP (de preferência com fundo transparente ou branco).</p>
     <div class="row" style="gap:16px;align-items:center;flex-wrap:wrap"><div class="logoPrev">${lg?`<img src="${esc(lg)}" alt="Logomarca">`:'<span class="small muted">sem logomarca</span>'}</div>
     <div><label class="btn" style="display:inline-block;cursor:pointer">${lg?'Trocar logomarca':'Enviar logomarca'}<input type="file" accept="image/*" data-logo hidden></label>
     ${lg?'<button type="button" class="btn sec" data-act="logoRemover" style="margin-left:6px">Remover</button>':''}</div></div></div><div class="card"><h2>Integração com o SST</h2><p class="small muted" style="margin-top:0">De onde os funcionários são lidos (Firestore do projeto do módulo SST). O sistema só <b>lê</b> esses dados. Os valores padrão são os do seu sistema-sst.</p>
@@ -3360,6 +3387,10 @@ document.addEventListener('click',e=>{
     case 'import':document.getElementById('importFile').click();return;
     case 'integGerar':{if(!NUVEM)return;if(db.config.integracaoChave&&!confirm('Gerar uma nova chave? A chave atual deixa de funcionar e será preciso colar a nova no app Análise Crítica.'))return;
       db.config.integracaoChave=novaChaveIntegracao();save();toast('Chave gerada. Copie e cole no app Análise Crítica em Indicadores › Integrar Compras.');break;}
+    case 'avisosGerar':{if(!NUVEM)return;if(db.config.avisosChave&&!confirm('Gerar uma nova chave? A chave atual deixa de funcionar e será preciso colar a nova na Área de Trabalho.'))return;
+      db.config.avisosChave=novaChaveIntegracao();save();toast('Chave gerada. Copie e cole na Área de Trabalho em Configurações › Avisos do Compras.');break;}
+    case 'avisosCopiar':{const k=chaveAvisos();if(!k)return toast('Gere a chave primeiro.',true);
+      (navigator.clipboard?navigator.clipboard.writeText(k):Promise.reject()).then(()=>toast('Chave copiada.')).catch(()=>{const i=document.getElementById('avisosChave');if(i){i.select();}toast('Selecione a chave e copie com Ctrl+C.',true);});return;}
     case 'integCopiar':{const k=chaveIntegracao();if(!k)return toast('Gere a chave primeiro.',true);
       (navigator.clipboard?navigator.clipboard.writeText(k):Promise.reject()).then(()=>toast('Chave copiada.')).catch(()=>{const i=document.getElementById('integChave');if(i){i.select();}toast('Selecione a chave e copie com Ctrl+C.',true);});return;}
     case 'reset':if(NUVEM)return;if(confirm('Apagar todos os dados e recomeçar com exemplos?')){db=seed();save();ui={mod:ui.mod||'leilao',tab:'leiloes',view:null,id:null};}break;
@@ -3534,6 +3565,9 @@ document.addEventListener('mousemove',e=>{if(ctip.style.opacity!=='1')return;con
 window.addEventListener('storage',e=>{if(e.key===TKEY&&e.newValue){tema=e.newValue;aplicarTema();render();}});
 setInterval(()=>{processTimers();document.querySelectorAll('[data-fim]').forEach(el=>el.textContent=countdown(+el.dataset.fim));},1000);
 (()=>{const q=new URLSearchParams(location.search).get('modulo');if(q==='req'||q==='leilao'){ui.mod=q;ui.tab=q==='req'?'requisicoes':'leiloes';}})();
+// aberto pelo aviso da Área de Trabalho: ?modulo=req&req=ID abre direto a requisição
+(()=>{const p=new URLSearchParams(location.search),id=p.get('req');if(!id||ui.mod!=='req')return;ui.view='det';ui.id=id;
+  p.delete('req');try{history.replaceState(null,'',location.pathname+(p.toString()?'?'+p:'')+location.hash);}catch(e){}})();
 if(NUVEM){iniciarNuvem();bioChecar();}else render();
 </script>
 </body>
